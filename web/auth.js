@@ -1,5 +1,5 @@
 // Feather Frame auth: email + password accounts with a birder name.
-// Exposes window.ffAuth = { sb, ready, requireLogin, getToken, getUsername, signOut, onChange }.
+// Exposes window.ffAuth = { sb, ready, requireLogin, getToken, getUser, getUsername, setUsername, signOut, onChange }.
 // Visitors can browse logged out; the dialog opens only via requireLogin().
 (() => {
   const SUPABASE_URL = "https://hyffhlusnbagcyhsvlpp.supabase.co";
@@ -186,7 +186,14 @@
       return new Promise((r) => { waiting.push(r); openDialog(m); });
     },
     getToken: async () => (await sb.auth.getSession()).data.session?.access_token ?? "",
+    getUser: () => user,
     getUsername: () => username,
+    // After a rename (change_username RPC): update the cached name and tell listeners
+    setUsername: (name) => {
+      username = name;
+      const state = { user, username };
+      listeners.forEach((fn) => { try { fn(state); } catch (e) { console.error(e); } });
+    },
     signOut: async () => { await sb.auth.signOut(); location.reload(); },
     onChange: (fn) => { listeners.push(fn); },
   };

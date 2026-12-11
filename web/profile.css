@@ -1,0 +1,44 @@
+/* Feather Frame settings page (profile.js) */
+.pf-card { margin-bottom: 14px; overflow: visible; }
+.pf-card h3 { margin: 0 0 10px; color: var(--forest); font-size: 1rem; }
+.pf-loading { text-align: center; padding: 24px 0; }
+
+.pf-out { text-align: center; padding: 28px 20px; }
+.pf-out h2 { margin-top: 4px; }
+.pf-out .primary { width: auto; padding-left: 28px; padding-right: 28px; margin-top: 6px; }
+.pf-feather { font-size: 2.4rem; }
+
+.pf-head { display: flex; align-items: center; gap: 14px; }
+.pf-avatar {
+  flex: none; width: 56px; height: 56px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: var(--forest); color: var(--cream); font-weight: 800; font-size: 1.5rem;
+  box-shadow: inset 0 0 0 3px var(--sage);
+}
+.pf-name { margin: 0; font-size: 1.4rem; word-break: break-all; }
+.pf-stats { margin: 2px 0 0; font-size: .9rem; }
+.pf-view { display: inline-block; margin-top: 12px; color: var(--moss); font-weight: 700; text-decoration: none; }
+.pf-view:hover { text-decoration: underline; }
+
+.pf-card input {
+  width: 100%; font: inherit; font-size: 1rem; color: var(--ink);
+  padding: 11px 12px; border-radius: 12px; border: 2px solid #e4ddcd; background: #fff;
+  outline: none; transition: border-color .15s;
+}
+.pf-card input:focus { border-color: var(--moss); }
+.pf-card input + input { margin-top: 8px; }
+.pf-card input.pf-readonly { background: #f1ece0; color: var(--muted); border-color: transparent; }
+
+.pf-row { display: flex; gap: 8px; }
+.pf-row input { flex: 1; min-width: 0; }
+.pf-row .primary { width: auto; flex: none; padding-left: 18px; padding-right: 18px; }
+#pfPassForm .primary { width: 100%; margin-top: 10px; }
+.pf-card .primary:disabled { opacity: .45; cursor: default; }
+
+.pf-hint { display: block; margin-top: 6px; color: var(--muted); font-size: .8rem; }
+.pf-msg { margin: 8px 0 0; font-size: .9rem; min-height: 0; }
+.pf-msg:empty { display: none; }
+.pf-msg.err { color: var(--rust); }
+.pf-msg.ok { color: var(--moss); font-weight: 700; }
+
+.pf-logout { width: 100%; margin-top: 4px; border-color: var(--rust); color: var(--rust); }
