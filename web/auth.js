@@ -1,5 +1,6 @@
 // Feather Frame auth: email + password accounts with a birder name.
-// Exposes window.ffAuth = { sb, ready, getToken, getUsername, signOut, onChange }.
+// Exposes window.ffAuth = { sb, ready, requireLogin, getToken, getUsername, signOut, onChange }.
+// Visitors can browse logged out; the dialog opens only via requireLogin().
 (() => {
   const SUPABASE_URL = "https://hyffhlusnbagcyhsvlpp.supabase.co";
   const SUPABASE_KEY = "sb_publishable_XmPPsBMA8NhdKZXUsRCtyA_QQbybDSy";
@@ -11,7 +12,8 @@
   let username = null;
   const listeners = [];
   let resolveReady;
-  const ready = new Promise((r) => (resolveReady = r));
+  const ready = new Promise((r) => (resolveReady = r)); // resolves once a session exists
+  let waiting = []; // resolvers from requireLogin() while the dialog is open
 
   async function lookupUsername(u) {
     const { data } = await sb.from("profiles").select("username").eq("id", u.id).maybeSingle();
@@ -24,10 +26,10 @@
     username = u ? await lookupUsername(u) : null;
     const state = { user, username };
     if (u) {
-      closeDialog();
       resolveReady(state);
-    } else {
-      openDialog();
+      const w = waiting; waiting = [];
+      w.forEach((r) => r(state));
+      closeDialog();
     }
     listeners.forEach((fn) => { try { fn(state); } catch (e) { console.error(e); } });
   }
@@ -41,6 +43,7 @@
     dlg.id = "ffAuth";
     dlg.innerHTML = `
       <form id="ffAuthForm" novalidate>
+        <button type="button" class="ffa-close" id="ffaClose" aria-label="Not now">✕</button>
         <div class="ffa-feather">🪶</div>
         <h2 id="ffaTitle">Join the flock</h2>
         <p class="ffa-sub" id="ffaSub">Make a birder account to snap, score, and climb the leaderboard.</p>
@@ -60,13 +63,19 @@
         <p class="ffa-err" id="ffaErr" role="alert"></p>
         <button class="ffa-submit" id="ffaSubmit" type="submit">Create account</button>
         <p class="ffa-switch"><span id="ffaSwitchText">Already a birder?</span> <a href="#" id="ffaSwitch">Log in</a></p>
+        <button type="button" class="ffa-notnow" id="ffaNotNow">Not now</button>
       </form>`;
     document.body.appendChild(dlg);
     form = el("ffAuthForm");
 
-    // Not dismissable while logged out
-    dlg.addEventListener("cancel", (e) => { if (!user) e.preventDefault(); });
-    dlg.addEventListener("close", () => { if (!user) setTimeout(openDialog, 0); });
+    // Closing without logging in (Escape, ✕, Not now) resolves pending requireLogin() calls with null
+    dlg.addEventListener("close", () => {
+      if (user) return;
+      const w = waiting; waiting = [];
+      w.forEach((r) => r(null));
+    });
+    el("ffaClose").addEventListener("click", () => dlg.close());
+    el("ffaNotNow").addEventListener("click", () => dlg.close());
 
     el("ffaSwitch").addEventListener("click", (e) => { e.preventDefault(); setMode(mode === "signup" ? "login" : "signup"); });
     form.addEventListener("submit", onSubmit);
@@ -137,19 +146,25 @@
     }
   }
 
-  function openDialog() {
+  function openDialog(m = "signup") {
     if (!dlg) buildDialog();
-    if (!dlg.open) dlg.showModal();
+    if (!dlg.open) { setMode(m); dlg.showModal(); }
   }
   function closeDialog() {
     if (dlg?.open) dlg.close();
   }
 
   // ---------- boot ----------
+  let resolveBooted;
+  const booted = new Promise((r) => (resolveBooted = r)); // saved session restored (or none)
+
   async function boot() {
-    const { data } = await sb.auth.getSession();
-    if (data.session?.user) await setUser(data.session.user);
-    else openDialog();
+    try {
+      const { data } = await sb.auth.getSession();
+      if (data.session?.user) await setUser(data.session.user);
+    } finally {
+      resolveBooted();
+    }
 
     sb.auth.onAuthStateChange((event, session) => {
       // Defer: don't call other supabase methods inside this callback
@@ -163,6 +178,13 @@
   window.ffAuth = {
     sb,
     ready,
+    // Resolves {user, username} at once if logged in; otherwise opens the dialog and resolves
+    // after sign up / log in, or with null if the player closes it.
+    requireLogin: async (m = "signup") => {
+      await booted;
+      if (user) return { user, username };
+      return new Promise((r) => { waiting.push(r); openDialog(m); });
+    },
     getToken: async () => (await sb.auth.getSession()).data.session?.access_token ?? "",
     getUsername: () => username,
     signOut: async () => { await sb.auth.signOut(); location.reload(); },
