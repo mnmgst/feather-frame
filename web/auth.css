@@ -1,0 +1,38 @@
+/* Feather Frame auth dialog (injected by auth.js) */
+#ffAuth {
+  border: 0;
+  border-radius: var(--radius, 16px);
+  padding: 0;
+  width: min(92vw, 380px);
+  max-height: 92vh;
+  background: var(--paper, #fffdf8);
+  color: var(--ink, #1d2420);
+  box-shadow: 0 20px 60px rgba(31, 58, 46, 0.35);
+}
+#ffAuth::backdrop { background: rgba(31, 58, 46, 0.7); backdrop-filter: blur(3px); }
+#ffAuth form { display: grid; gap: 12px; padding: 22px 20px 18px; }
+#ffAuth .ffa-feather {
+  width: 52px; height: 52px; margin: 0 auto; display: grid; place-items: center;
+  font-size: 28px; border-radius: 50%; background: var(--cream, #f7f2e7);
+  border: 2px solid var(--sage, #a8c3a0);
+}
+#ffAuth h2 { margin: 0; text-align: center; color: var(--forest, #1f3a2e); font-size: 1.4rem; }
+#ffAuth .ffa-sub { margin: -6px 0 4px; text-align: center; color: var(--muted, #6b746e); font-size: 0.92rem; }
+#ffAuth .ffa-field { display: grid; gap: 4px; }
+#ffAuth .ffa-field > span { font-size: 0.85rem; font-weight: 600; color: var(--forest, #1f3a2e); }
+#ffAuth .ffa-field input {
+  font: inherit; font-size: 16px; /* no iOS zoom */
+  padding: 12px; border-radius: 10px; border: 2px solid #e4ddcd; background: #fff; color: inherit;
+}
+#ffAuth .ffa-field input:focus { outline: none; border-color: var(--moss, #4f7a5a); }
+#ffAuth .ffa-hint { color: var(--muted, #6b746e); font-size: 0.78rem; }
+#ffAuth .ffa-hidden { display: none; }
+#ffAuth .ffa-err { margin: 0; min-height: 1.2em; color: var(--rust, #c2552d); font-size: 0.9rem; }
+#ffAuth .ffa-err:empty { min-height: 0; }
+#ffAuth .ffa-submit {
+  font: inherit; font-weight: 700; padding: 14px; border: 0; border-radius: 12px;
+  background: var(--forest, #1f3a2e); color: var(--cream, #f7f2e7); cursor: pointer;
+}
+#ffAuth .ffa-submit:disabled { opacity: 0.6; cursor: progress; }
+#ffAuth .ffa-switch { margin: 0; text-align: center; font-size: 0.9rem; color: var(--muted, #6b746e); }
+#ffAuth .ffa-switch a { color: var(--moss, #4f7a5a); font-weight: 700; }
