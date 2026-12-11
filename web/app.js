@@ -59,6 +59,8 @@ document.addEventListener("click", (e) => {
   if (b) go(b.dataset.goto);
   const sp = e.target.closest("[data-species]");
   if (sp) { e.stopPropagation(); openSpecies(sp.dataset.species); return; }
+  const pl = e.target.closest("[data-player]");
+  if (pl) { openPlayer(pl.dataset.player); return; }
   const sn = e.target.closest("[data-snap]");
   if (sn) openSnap(sn.dataset.snap);
   if (e.target.closest("[data-back]")) go(history_.pop() || "dex", { back: true });
@@ -150,7 +152,7 @@ function scorecardHTML(s, { record = false, meta = false, actions = "" } = {}) {
       <div class="pad">
         <div class="species"><h2>${title}</h2>${s.species_scientific ? `<i>${esc(s.species_scientific)}</i>${conf}` : ""}</div>
         ${meta ? `<div class="meta">
-          <div>🧑‍🌾 <b>${esc(s.player)}</b></div>
+          <div>🧑‍🌾 <button class="inline-link" data-player="${esc(s.player)}">${esc(s.player)}</button></div>
           <div>📅 ${when(s.created_at)}</div>
           <div>📍 ${esc(s.photo_location || `${s.region} (assumed)`)}</div>
         </div>` : s.photo_location ? `<div class="loc">📍 ${esc(s.photo_location)}</div>` : ""}
@@ -323,6 +325,51 @@ function infoHTML(i, sum) {
     ${i.photo_tip ? `<div class="wren"><div class="avatar">📸</div><p><b>Professor Wren's tip:</b> ${esc(i.photo_tip)}</p></div>` : ""}`;
 }
 
+// ---------- birder profile ----------
+async function openPlayer(name) {
+  go("player");
+  $("playerDetail").innerHTML = `<p class="muted">Loading…</p>`;
+  const [{ data: snaps }, { data: board }, { data: infos }] = await Promise.all([
+    sb.from("snaps").select("*").eq("player", name).order("created_at", { ascending: false }),
+    sb.from("player_scores").select("player,score").order("score", { ascending: false }),
+    sb.from("species_info").select("species_common,bird_group,habitats"),
+  ]);
+  const types = Object.fromEntries((infos || []).map((i) => [i.species_common, i]));
+  const birds = (snaps || []).filter((s) => s.is_bird && s.species_common);
+  const best = {};
+  for (const s of birds) if (!best[s.species_common] || s.total > best[s.species_common].total) best[s.species_common] = s;
+  const collection = Object.values(best).sort((a, b) => b.total - a.total);
+  const rank = (board || []).findIndex((r) => r.player === name) + 1;
+  const score = (board || []).find((r) => r.player === name)?.score ?? 0;
+  const golden = birds.filter((s) => s.golden).length;
+  const groups = new Set(collection.map((s) => types[s.species_common]?.bird_group).filter(Boolean));
+  $("playerDetail").innerHTML = `
+    <div class="card profile">
+      <div class="profile-head">
+        <div class="avatar-lg">🧑‍🌾</div>
+        <div><h2>${esc(name)}${name === player ? ` <span class="you">you</span>` : ""}</h2>
+        <p class="muted">${rank ? `${["🥇", "🥈", "🥉"][rank - 1] || `#${rank}`} of ${board.length} birders` : "Not ranked yet"}</p></div>
+      </div>
+      <div class="stats four">
+        <div><span>Score</span><b>${score}</b></div>
+        <div><span>Species</span><b>${collection.length}</b></div>
+        <div><span>Snaps</span><b>${birds.length}</b></div>
+        <div><span>✨ Golden</span><b>${golden}</b></div>
+      </div>
+      ${groups.size ? `<div class="types">${[...groups].map((g) => `<span class="type" style="--c:${GROUP[g]?.[2]}">${GROUP[g]?.[0]} ${GROUP[g]?.[1]}</span>`).join("")}</div>` : ""}
+    </div>
+    <h3 class="section-h">📖 Collection <small class="muted">· best snap of each species counts toward score</small></h3>
+    <ol class="board photos">${collection.map((s) => `
+      <li class="tappable" data-snap="${s.id}"><img src="${imgUrl(s.image_path)}" loading="lazy" alt="" />
+      <div><b>${esc(s.species_common)}</b><small>${typeChips(types[s.species_common], { compact: true })} ${RARITY[s.rarity] || ""}${s.golden ? " · ✨" : ""}</small></div><span class="pts">${s.total}</span></li>`).join("") || `<p class="muted">No birds yet.</p>`}
+    </ol>
+    <h3 class="section-h">🕒 All snaps</h3>
+    <div class="feed">${(snaps || []).map((s) => `
+      <button class="feed-item" data-snap="${s.id}"><img src="${imgUrl(s.image_path)}" loading="lazy" alt="" />
+      <span><b>${s.total}</b> ${esc(s.species_common || "No bird")}<small>${new Date(s.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</small></span></button>`).join("")}
+    </div>`;
+}
+
 // ---------- leaders ----------
 async function loadLeaders() {
   $("playerList").innerHTML = `<p class="muted">Loading…</p>`;
@@ -331,7 +378,7 @@ async function loadLeaders() {
     sb.from("snaps").select("*").eq("is_bird", true).order("created_at", { ascending: false }).limit(12),
   ]);
   $("playerList").innerHTML = (players || []).map((p, i) => `
-    <li class="${p.player === player ? "me" : ""}"><span class="rank">${["🥇", "🥈", "🥉"][i] || i + 1}</span>
+    <li class="tappable ${p.player === player ? "me" : ""}" data-player="${esc(p.player)}"><span class="rank">${["🥇", "🥈", "🥉"][i] || i + 1}</span>
     <div><b>${esc(p.player)}</b><small>${p.species_count} species · best snap ${p.top_snap}</small></div><span class="pts">${p.score}</span></li>`).join("") || `<p class="muted">No scores yet.</p>`;
   $("feed").innerHTML = (feed || []).map((s) => `
     <button class="feed-item" data-snap="${s.id}"><img src="${imgUrl(s.image_path)}" loading="lazy" alt="" />
