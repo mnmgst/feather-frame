@@ -44,28 +44,51 @@ $("playerBtn").addEventListener("click", () => {
 });
 
 // ---------- tabs ----------
-const history_ = [];
-function go(tab, { back = false } = {}) {
-  const cur = document.querySelector(".tab.active")?.id?.replace("tab-", "");
-  if (!back && cur && cur !== tab) history_.push(cur);
+function go(tab) {
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.id === `tab-${tab}`));
-  document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("active", b.dataset.goto === tab));
+  const navTab = { species: "dex", detail: null, player: "leaders" }[tab] ?? tab;
+  document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("active", b.dataset.goto === navTab));
   if (tab === "dex") loadDex();
   if (tab === "leaders") loadLeaders();
   window.scrollTo(0, 0);
 }
+
+// ---------- routes: every page has a URL, so refresh, back and shared links work ----------
+// #/  #/dex  #/leaders  #/species/<name>  #/snap/<id>  #/player/<name>
+const TAB_ROUTE = { snap: "#/", dex: "#/dex", leaders: "#/leaders" };
+function navTo(hash) {
+  if (location.hash === hash || (hash === "#/" && !location.hash)) route();
+  else location.hash = hash;
+}
+function route() {
+  const [, page = "", ...rest] = (location.hash || "#/").slice(1).split("/");
+  const arg = decodeURIComponent(rest.join("/"));
+  if (page === "species" && arg) return openSpecies(arg);
+  if (page === "snap" && arg) return openSnap(arg);
+  if (page === "player" && arg) return openPlayer(arg);
+  if (page === "dex" || page === "leaders") return go(page);
+  go("snap");
+}
+window.addEventListener("hashchange", route);
+
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-goto]");
-  if (b) go(b.dataset.goto);
+  if (b) { navTo(TAB_ROUTE[b.dataset.goto] || "#/"); return; }
   const sp = e.target.closest("[data-species]");
-  if (sp) { e.stopPropagation(); openSpecies(sp.dataset.species); return; }
+  if (sp) { navTo(`#/species/${encodeURIComponent(sp.dataset.species)}`); return; }
   const pl = e.target.closest("[data-player]");
-  if (pl) { openPlayer(pl.dataset.player); return; }
+  if (pl) { navTo(`#/player/${encodeURIComponent(pl.dataset.player)}`); return; }
   const sn = e.target.closest("[data-snap]");
-  if (sn) openSnap(sn.dataset.snap);
-  if (e.target.closest("[data-back]")) go(history_.pop() || "dex", { back: true });
+  if (sn) { navTo(`#/snap/${sn.dataset.snap}`); return; }
+  if (e.target.closest("[data-back]")) {
+    // back within the app if we navigated here; otherwise fall back to the Fielddex (e.g. after a refresh or shared link)
+    if (navCount > 0) history.back(); else navTo("#/dex");
+    return;
+  }
   if (e.target.closest("#againBtn")) resetSnap();
 });
+let navCount = 0;
+window.addEventListener("hashchange", () => navCount++);
 
 // ---------- snapping ----------
 async function resize(file, max = 1280) {
@@ -390,3 +413,5 @@ sb.channel("snaps").on("postgres_changes", { event: "INSERT", schema: "public", 
   if ($("tab-leaders").classList.contains("active")) loadLeaders();
   if ($("tab-dex").classList.contains("active")) loadDex();
 }).subscribe();
+
+route();
