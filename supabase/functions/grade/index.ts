@@ -46,7 +46,7 @@ const SCHEMA = {
     golden_hour: { type: "boolean" },
     natural_habitat: { type: "boolean", description: "Natural perch/setting, not a feeder, wire, or building" },
     photo_location: { type: "string", description: "Best guess of where the photo was taken, e.g. 'Vancouver, BC' or 'Tower of London'. Empty if there are no clues." },
-    rarity: { type: "string", enum: ["common", "uncommon", "rare", "vagrant"], description: "Rarity at photo_location (or the player's region if unknown) in the current season" },
+    rarity: { type: "string", enum: ["common", "uncommon", "rare", "vagrant"], description: "Rarity at photo_location (or the player's region if unknown) in the month the photo was taken" },
     captive: { type: "boolean", description: "Zoo, pet, cage, farm or other domestic bird" },
     screen_photo: { type: "boolean", description: "Photo of a screen or printed photo, not a live scene" },
     fake: { type: "boolean", description: "Drawing, toy, AI-generated, or stock image with watermark" },
@@ -62,7 +62,7 @@ Rubric for the subjective scores:
 - clarity (0-20): sharp focus on the eye, good exposure, no unintended blur.
 - pose (0-25): back turned or hidden 0-6; perched with eye visible 7-14; facing the camera with a catchlight 15-18; caught in action (flight, singing, feeding, bathing, nesting, display) 19-25.
 
-Rarity is relative to where the photo appears to have been taken and the current season. Use landscape, architecture, signage, habitat, and the species itself as clues, and put your best guess in photo_location. If there are no clues, leave photo_location empty and judge rarity for the player's region. Common backyard species are "common"; seasonal or habitat-limited species are "uncommon"; species most local birders rarely see are "rare"; out-of-range birds are "vagrant".
+Rarity is relative to where the photo was taken and the month it was taken. If approximate coordinates are given, trust them over visual clues. Use landscape, architecture, signage, habitat, and the species itself as clues, and put your best guess in photo_location. If there are no clues, leave photo_location empty and judge rarity for the player's region. Common backyard species are "common"; seasonal or habitat-limited species are "uncommon"; species most local birders rarely see are "rare"; out-of-range birds are "vagrant".
 
 If there is no bird, set is_bird false, scores 0, species empty, and give a playful critique.
 The critique should mention the single biggest thing that would improve the shot. Keep it under 30 words.`;
@@ -94,13 +94,37 @@ function score(g: any) {
   return { framing, clarity, pose, flock, cameo, style, base, rarityMult, penaltyMult, total, flags };
 }
 
+// Optional photo location/date from the browser (EXIF GPS or the phone). Coordinates are rounded to
+// 2 decimals (~1 km) here too, so precise coordinates are never stored even if a client sends them.
+function readLocation(b: any) {
+  const lat = Number(b?.lat), lng = Number(b?.lng);
+  const hasCoords = b?.lat != null && b?.lng != null && Number.isFinite(lat) && Number.isFinite(lng) &&
+    Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && !(lat === 0 && lng === 0);
+  const source = hasCoords && ["photo_gps", "device"].includes(b?.location_source) ? b.location_source as string : null;
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  let taken_at: string | null = null;
+  if (typeof b?.taken_at === "string") {
+    const t = new Date(b.taken_at);
+    // ignore junk, future dates (small clock-skew allowance) and pre-digital-camera dates
+    if (!isNaN(t.getTime()) && t.getTime() <= Date.now() + 10 * 60 * 1000 && t.getUTCFullYear() >= 1990) taken_at = t.toISOString();
+  }
+  return {
+    lat: source ? r2(lat) : null,
+    lng: source ? r2(lng) : null,
+    source,
+    taken_at,
+  };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
 
   try {
     // Read the body first: responding before consuming a large upload can stall the connection
-    const { image_base64, media_type = "image/jpeg", region = "Central Texas" } = await req.json();
+    const body = await req.json();
+    const { image_base64, media_type = "image/jpeg", region = "Central Texas" } = body;
+    const loc = readLocation(body);
 
     // Who is snapping? Verify the player's access token; their profile username is the display name.
     const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
@@ -139,7 +163,13 @@ Deno.serve(async (req) => {
           role: "user",
           content: [
             { type: "image", source: { type: "base64", media_type, data: image_base64 } },
-            { type: "text", text: `Player's home region (fallback for rarity): ${String(region).slice(0, 60)}. Month: ${new Date().toLocaleString("en-US", { month: "long" })}. Grade this snap.` },
+            { type: "text", text: [
+              loc.lat != null
+                ? `Photo taken at approximately ${loc.lat}, ${loc.lng} (source: ${loc.source === "photo_gps" ? "photo GPS" : "phone location"}). Judge rarity for that place and the month it was taken. Set photo_location to the place name (city/park, region).`
+                : `Player's home region (fallback for rarity): ${String(region).slice(0, 60)}.`,
+              `Month taken: ${(loc.taken_at ? new Date(loc.taken_at) : new Date()).toLocaleString("en-US", { month: "long", timeZone: "UTC" })}.`,
+              "Grade this snap.",
+            ].join(" ") },
           ],
         }],
       } as any),
@@ -167,6 +197,10 @@ Deno.serve(async (req) => {
       cameo_interaction: !!g.cameo_interaction,
       rarity: g.is_bird ? g.rarity : null,
       photo_location: g.photo_location || null,
+      lat: loc.lat,
+      lng: loc.lng,
+      location_source: loc.source,
+      taken_at: loc.taken_at,
       flags: s.flags,
       critique: g.critique,
       framing: s.framing,
