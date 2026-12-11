@@ -171,3 +171,6 @@ dialog input { font: inherit; padding: 12px; border-radius: 10px; border: 2px so
 .type-icons { display: inline-flex; gap: 3px; vertical-align: middle; margin-left: 4px; }
 .ti { --c: var(--moss); display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--c); font-size: .7rem; }
 .ti.hab { background: #e7efe2; }
+.podium { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 4px; font-size: .8rem; font-weight: 700; color: var(--ink); }
+.podium em { font-style: normal; font-weight: 500; color: var(--muted); }
+.podium .p1 { color: #8a6400; }

@@ -217,6 +217,13 @@ async function loadDex() {
     sb.from("species_summary").select("*").order("dex_no", { ascending: true }),
     sb.from("species_info").select("species_common,bird_group,habitats"),
   ]);
+  // podium per species: each birder's best snap, top 3 birders
+  const { data: all } = await sb.from("snaps").select("species_common,player,total").eq("is_bird", true).order("total", { ascending: false }).limit(2000);
+  const podium = {};
+  for (const r of all || []) {
+    const p = (podium[r.species_common] ||= []);
+    if (p.length < 3 && !p.some((x) => x.player === r.player)) p.push(r);
+  }
   const types = Object.fromEntries((infos || []).map((i) => [i.species_common, i]));
   if (error) return ($("dexList").innerHTML = `<p class="err">${esc(error.message)}</p>`);
   const mine = player ? new Set(((await sb.from("snaps").select("species_common").eq("player", player).eq("is_bird", true)).data || []).map((r) => r.species_common)) : new Set();
@@ -224,7 +231,8 @@ async function loadDex() {
     <button class="dex-card ${mine.has(s.species_common) ? "caught" : ""}" data-species="${esc(s.species_common)}">
       <img src="${imgUrl(s.top_image)}" alt="" loading="lazy" />
       <div><small class="dexno">${dexNo(s.dex_no)} ${typeChips(types[s.species_common], { compact: true })}</small><b>${esc(s.species_common)}</b><small>${RARITY[s.rarity] || ""} · ${s.snap_count} snap${s.snap_count === 1 ? "" : "s"}</small>
-      <small>🏆 ${s.top_score} by ${esc(s.top_player)}</small></div>
+      <span class="podium">${(podium[s.species_common] || [{ player: s.top_player, total: s.top_score }]).map((r, i) =>
+        `<span class="p${i + 1}">${["🥇", "🥈", "🥉"][i]} ${r.total} <em>${esc(r.player)}</em></span>`).join("")}</span></div>
       ${mine.has(s.species_common) ? `<span class="tick">✓</span>` : ""}
     </button>`).join("") : `<p class="muted">No birds yet. Be the first!</p>`;
 }
