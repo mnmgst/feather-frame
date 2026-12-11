@@ -10,6 +10,8 @@
 <link rel="stylesheet" href="auth.css" />
 <link rel="stylesheet" href="profile.css" />
 <link rel="stylesheet" href="reveal.css" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="stylesheet" href="map.css" />
 </head>
 <body>
 <header class="top">
@@ -99,6 +101,12 @@
     <div id="mineList"></div>
   </section>
 
+  <!-- SIGHTINGS MAP (map.js) -->
+  <section id="tab-map" class="tab">
+    <h2>Sightings map</h2>
+    <div id="mapWrap"></div>
+  </section>
+
   <!-- LEADERS -->
   <section id="tab-leaders" class="tab">
     <h2>Top birders</h2>
@@ -112,6 +120,7 @@
   <button data-goto="snap" class="active">📷<span>Snap</span></button>
   <button data-goto="dex">📖<span>Fielddex</span></button>
   <button data-goto="mine">🗂️<span>My snaps</span></button>
+  <button data-goto="map">🗺️<span>Map</span></button>
   <button data-goto="leaders">🏆<span>Leaders</span></button>
 </nav>
 
@@ -126,7 +135,10 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="auth.js"></script>
 <script src="profile.js"></script>
+<script async src="https://cdn.jsdelivr.net/npm/exifr@7/dist/full.umd.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="reveal.js"></script>
 <script src="app.js"></script>
+<script src="map.js"></script>
 </body>
 </html>

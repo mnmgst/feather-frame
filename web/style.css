@@ -126,8 +126,8 @@ h2 { color: var(--forest); margin: 16px 0 8px; }
 
 /* nav */
 .tabs { position: fixed; bottom: 0; left: 0; right: 0; display: flex; justify-content: space-around; background: var(--paper); border-top: 1px solid #e4ddcd; padding: 6px 0 calc(env(safe-area-inset-bottom) + 6px); z-index: 5; }
-.tabs button { background: none; border: 0; display: flex; flex-direction: column; align-items: center; font-size: 1.3rem; padding: 4px 18px; opacity: .5; }
-.tabs button span { font-size: .72rem; font-weight: 700; color: var(--forest); }
+.tabs button { background: none; border: 0; display: flex; flex-direction: column; align-items: center; font-size: 1.25rem; padding: 4px 6px; opacity: .5; flex: 1; min-width: 0; }
+.tabs button span { font-size: .68rem; font-weight: 700; color: var(--forest); white-space: nowrap; }
 .tabs button.active { opacity: 1; }
 
 dialog { border: 0; border-radius: var(--radius); padding: 20px; width: min(92vw, 380px); background: var(--paper); }

@@ -38,11 +38,12 @@ function go(tab) {
   if (tab === "leaders") loadLeaders();
   if (tab === "mine") loadMine();
   window.scrollTo(0, 0);
+  if (tab === "map") window.ffMap ? window.ffMap.show($("mapWrap")) : ($("mapWrap").innerHTML = `<p class="muted">The map couldn't load. Check your connection.</p>`);
 }
 
 // ---------- routes: every page has a URL, so refresh, back and shared links work ----------
 // #/  #/dex  #/leaders  #/species/<name>  #/snap/<id>  #/player/<name>
-const TAB_ROUTE = { snap: "#/", dex: "#/dex", mine: "#/mine", leaders: "#/leaders" };
+const TAB_ROUTE = { snap: "#/", dex: "#/dex", mine: "#/mine", map: "#/map", leaders: "#/leaders" };
 function navTo(hash) {
   if (location.hash === hash || (hash === "#/" && !location.hash)) route();
   else location.hash = hash;
@@ -59,7 +60,7 @@ function route() {
     else $("settingsDetail").innerHTML = `<p class="muted">Settings are coming soon.</p>`;
     return;
   }
-  if (page === "dex" || page === "leaders" || page === "mine") return go(page);
+  if (page === "dex" || page === "leaders" || page === "mine" || page === "map") return go(page);
   go("snap");
 }
 window.addEventListener("hashchange", route);
@@ -100,6 +101,36 @@ async function resize(file, max = 1280) {
   return { dataUrl, base64: dataUrl.split(",")[1] };
 }
 
+// ---------- where & when the photo was taken ----------
+// Resolve to fallback after ms, so a slow or stuck lookup can never block grading
+const within = (p, ms, fallback = null) => Promise.race([Promise.resolve(p).catch(() => fallback), new Promise((r) => setTimeout(() => r(fallback), ms))]);
+const round2 = (n) => Math.round(n * 100) / 100; // ~1 km: never send precise coordinates
+
+// EXIF GPS and taken date from the original file (the canvas resize strips metadata). Works for JPEG and HEIC.
+async function photoMeta(file) {
+  if (!window.exifr) return {};
+  const [gps, dates] = await Promise.all([
+    within(exifr.gps(file), 3000),
+    within(exifr.parse(file, ["DateTimeOriginal", "CreateDate"]), 3000),
+  ]);
+  const ok = gps && Number.isFinite(gps.latitude) && Number.isFinite(gps.longitude) && !(gps.latitude === 0 && gps.longitude === 0);
+  const d = dates?.DateTimeOriginal || dates?.CreateDate;
+  return {
+    coords: ok ? { lat: round2(gps.latitude), lng: round2(gps.longitude) } : null,
+    taken: d instanceof Date && !isNaN(d) ? d : null,
+  };
+}
+
+// The phone's location, only for live camera captures. Denied, unavailable or slow -> null.
+function deviceLocation() {
+  if (!navigator.geolocation) return Promise.resolve(null);
+  return within(new Promise((res) => navigator.geolocation.getCurrentPosition(
+    (p) => res({ lat: round2(p.coords.latitude), lng: round2(p.coords.longitude) }),
+    () => res(null),
+    { timeout: 4000, maximumAge: 60000, enableHighAccuracy: false },
+  )), 4500);
+}
+
 function resetSnap() {
   $("snapIntro").classList.remove("hidden");
   $("grading").classList.add("hidden");
@@ -107,16 +138,20 @@ function resetSnap() {
   $("fileInput").value = ""; $("fileInput2").value = "";
 }
 
-async function handleFile(file) {
+async function handleFile(file, { live = false } = {}) {
   if (!file) return;
+  const devicePos = live ? deviceLocation() : Promise.resolve(null); // start right away, in parallel
   if (!player && !(await login())) return resetSnap();
   $("snapIntro").classList.add("hidden");
   $("result").classList.add("hidden");
   $("grading").classList.remove("hidden");
   window.ffReveal?.waiting?.($("grading")); // reveal.js: fun stuff during the ~5s wait
   try {
-    const { dataUrl, base64 } = await resize(file);
+    const [meta, { dataUrl, base64 }] = await Promise.all([within(photoMeta(file), 3500, {}), resize(file)]);
     $("previewImg").src = dataUrl;
+    let where = meta.coords ? { ...meta.coords, location_source: "photo_gps" } : null;
+    if (!where) { const d = await devicePos; if (d) where = { ...d, location_source: "device" }; }
+    const taken = meta.taken || (live ? new Date() : null);
     const res = await fetch(`${SUPABASE_URL}/functions/v1/grade`, {
       method: "POST",
       headers: {
@@ -124,7 +159,11 @@ async function handleFile(file) {
         apikey: SUPABASE_KEY,
         Authorization: `Bearer ${await window.ffAuth.getToken()}`,
       },
-      body: JSON.stringify({ image_base64: base64, media_type: "image/jpeg" }),
+      body: JSON.stringify({
+        image_base64: base64, media_type: "image/jpeg",
+        lat: where?.lat ?? null, lng: where?.lng ?? null, location_source: where?.location_source ?? null,
+        taken_at: taken ? taken.toISOString() : null,
+      }),
     });
     const out = await res.json();
     if (!res.ok) throw new Error(out.error || `HTTP ${res.status}`);
@@ -137,7 +176,7 @@ async function handleFile(file) {
     $("result").classList.remove("hidden");
   }
 }
-$("fileInput").addEventListener("change", (e) => handleFile(e.target.files[0]));
+$("fileInput").addEventListener("change", (e) => handleFile(e.target.files[0], { live: true }));
 $("fileInput2").addEventListener("change", (e) => handleFile(e.target.files[0]));
 
 function row(label, val, max, note = "") {
@@ -155,6 +194,25 @@ function badges(s, record) {
   if (s.flags?.includes("captive")) b.push(`<span class="badge warn">🔒 Captive ×0.5</span>`);
   if (s.flags?.includes("fake")) b.push(`<span class="badge warn">🎨 Not a real bird ×0.1</span>`);
   return b.join("");
+}
+
+// When the photo was taken (EXIF / camera), falling back to when it was uploaded
+const snapTime = (s) => s.taken_at || s.created_at;
+const shortDate = (ts) => {
+  const d = new Date(ts);
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
+};
+function takenHTML(s) {
+  const t = new Date(snapTime(s));
+  const full = `${t.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}, ${t.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+  if (!s.taken_at) return `📅 ${when(s.created_at)}`;
+  const gap = Math.abs(new Date(s.created_at) - t) > 3600000;
+  return `📅 Taken ${full}${gap ? ` <small class="muted">· uploaded ${when(s.created_at).split(" · ")[0]}</small>` : ""}`;
+}
+function placeHTML(s) {
+  if (!s.photo_location) return `📍 ${esc(s.region || "Central Texas")} <small class="muted">(assumed)</small>`;
+  const src = { photo_gps: "from photo GPS", device: "from your phone" }[s.location_source];
+  return `📍 ${esc(s.photo_location)} <small class="muted">${src ? `· ${src}` : "(guessed from the photo)"}</small>`;
 }
 
 function when(ts) {
@@ -175,9 +233,9 @@ function scorecardHTML(s, { record = false, meta = false, actions = "" } = {}) {
         <div class="species"><h2>${title}</h2>${s.species_scientific ? `<i>${esc(s.species_scientific)}</i>${conf}` : ""}</div>
         ${meta ? `<div class="meta">
           <div>🧑‍🌾 <button class="inline-link" data-player="${esc(s.player)}">${esc(s.player)}</button></div>
-          <div>📅 ${when(s.created_at)}</div>
-          <div>📍 ${esc(s.photo_location || `${s.region} (assumed)`)}</div>
-        </div>` : s.photo_location ? `<div class="loc">📍 ${esc(s.photo_location)}</div>` : ""}
+          <div>${takenHTML(s)}</div>
+          <div>${placeHTML(s)}</div>
+        </div>` : s.photo_location ? `<div class="loc">${placeHTML(s)}</div>` : ""}
         ${s.is_bird && s.species_common ? `<div class="types-slot" data-types-for="${esc(s.species_common)}"></div>` : ""}
         <div class="badges">${badges(s, record)}</div>
         ${s.is_bird ? `
@@ -455,7 +513,7 @@ async function loadMine() {
     <ol class="board photos mine">${snaps.map((s) => `
       <li class="tappable" data-snap="${s.id}" id="mine-${s.id}"><img src="${imgUrl(s.image_path)}" loading="lazy" alt="" />
         <div><b>${counting.has(s.id) ? "⭐ " : ""}${esc(s.species_common || "No bird")}</b>
-        <small>${typeChips(types[s.species_common], { compact: true })} ${when(s.created_at)}</small></div>
+        <small>${typeChips(types[s.species_common], { compact: true })} ${s.taken_at ? `📅 ${shortDate(s.taken_at)}` : when(s.created_at)}</small></div>
         <span class="pts">${s.total}</span>
         <button class="trash" data-delete="${s.id}" aria-label="Delete snap">🗑️</button></li>`).join("")}
     </ol>` : `<div class="card pad center"><p>No snaps yet. Go find a bird! 🐦</p><button class="primary" data-goto="snap">📷 Take a snap</button></div>`;
@@ -522,7 +580,7 @@ async function openPlayer(name) {
     <h3 class="section-h">🕒 All snaps</h3>
     <div class="feed">${(snaps || []).map((s) => `
       <button class="feed-item" data-snap="${s.id}"><img src="${imgUrl(s.image_path)}" loading="lazy" alt="" />
-      <span><b>${s.total}</b> ${esc(s.species_common || "No bird")}<small>${new Date(s.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</small></span></button>`).join("")}
+      <span><b>${s.total}</b> ${esc(s.species_common || "No bird")}<small>${shortDate(snapTime(s))}</small></span></button>`).join("")}
     </div>`;
 }
 
@@ -545,6 +603,7 @@ async function loadLeaders() {
 sb.channel("snaps").on("postgres_changes", { event: "INSERT", schema: "public", table: "snaps" }, () => {
   if ($("tab-leaders").classList.contains("active")) loadLeaders();
   if ($("tab-dex").classList.contains("active")) loadDex();
+  if ($("tab-map")?.classList.contains("active")) window.ffMap?.show($("mapWrap"));
 }).subscribe();
 
 route();
