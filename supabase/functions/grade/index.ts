@@ -99,6 +99,9 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
 
   try {
+    // Read the body first: responding before consuming a large upload can stall the connection
+    const { image_base64, media_type = "image/jpeg", region = "Central Texas" } = await req.json();
+
     // Who is snapping? Verify the player's access token; their profile username is the display name.
     const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
     if (!token) return json({ error: "Please log in to snap." }, 401);
@@ -117,7 +120,6 @@ Deno.serve(async (req) => {
     if (countError) throw new Error(`rate check failed: ${countError.message}`);
     if ((count ?? 0) >= 20) return json({ error: "Professor Wren needs a break. Max 20 snaps per hour." }, 429);
 
-    const { image_base64, media_type = "image/jpeg", region = "Central Texas" } = await req.json();
     if (!image_base64 || typeof image_base64 !== "string") return json({ error: "image_base64 is required" }, 400);
     if (!["image/jpeg", "image/png", "image/webp"].includes(media_type)) return json({ error: "unsupported image type" }, 400);
     if (image_base64.length > 8_000_000) return json({ error: "image too large" }, 413);
