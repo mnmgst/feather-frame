@@ -129,7 +129,7 @@
 
         const { data, error } = await sb.auth.signUp({ email, password, options: { data: { username: name } } });
         if (error) {
-          if (/database error/i.test(error.message)) return showError(`"${name}" is already taken. Try another birder name.`);
+          if (/database error|duplicate key|profiles_username/i.test(error.message)) return showError(`"${name}" is already taken. Try another birder name.`);
           throw error;
         }
         if (!data.session) return showError("Check your email to confirm your account, then log in.");
