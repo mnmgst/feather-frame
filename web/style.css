@@ -212,3 +212,14 @@ dialog input { font: inherit; padding: 12px; border-radius: 10px; border: 2px so
 .fchip.on { background: var(--c); border-color: var(--c); color: #fff; }
 .fchip.mine.on { --c: var(--forest); }
 #dexCount { margin: 4px 0 0; }
+
+/* tooltips on the small type/habitat icons */
+.ti[data-tip] { position: relative; cursor: help; }
+.ti[data-tip]::after {
+  content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%) translateY(4px);
+  background: var(--forest); color: var(--cream); font-size: .72rem; font-weight: 700; white-space: nowrap;
+  padding: 4px 8px; border-radius: 8px; pointer-events: none; opacity: 0; transition: opacity .12s, transform .12s; z-index: 10;
+  box-shadow: 0 4px 12px rgba(0,0,0,.18);
+}
+.ti[data-tip]:hover::after { opacity: 1; transform: translateX(-50%) translateY(0); }
+.row-date { margin-left: 4px; }

@@ -425,7 +425,8 @@ const HABITAT = {
 function typeChips(i, { compact = false } = {}) {
   if (!i?.bird_group) return "";
   const [ge, gl, gc] = GROUP[i.bird_group] || GROUP.other;
-  if (compact) return `<span class="type-icons" title="${gl}"><span class="ti" style="--c:${gc}">${ge}</span>${(i.habitats || []).map((h) => `<span class="ti hab" title="${HABITAT[h]?.[1] || h}">${HABITAT[h]?.[0] || ""}</span>`).join("")}</span>`;
+  if (compact) return `<span class="type-icons"><span class="ti" style="--c:${gc}" data-tip="Bird type: ${gl}" aria-label="Bird type: ${gl}">${ge}</span>${(i.habitats || []).map((h) =>
+    `<span class="ti hab" data-tip="Habitat: ${HABITAT[h]?.[1] || esc(h)}" aria-label="Habitat: ${HABITAT[h]?.[1] || esc(h)}">${HABITAT[h]?.[0] || ""}</span>`).join("")}</span>`;
   return `<div class="types"><span class="type" style="--c:${gc}">${ge} ${gl}</span>${(i.habitats || []).map((h) => `<span class="type hab">${HABITAT[h]?.[0] || ""} ${HABITAT[h]?.[1] || esc(h)}</span>`).join("")}</div>`;
 }
 
@@ -522,7 +523,7 @@ async function loadMine() {
     <ol class="board photos mine">${snaps.map((s) => `
       <li class="tappable" data-snap="${s.id}" id="mine-${s.id}"><img src="${imgUrl(s.image_path)}" loading="lazy" alt="" />
         <div><b>${counting.has(s.id) ? "⭐ " : ""}${esc(s.species_common || "No bird")}</b>
-        <small>${typeChips(types[s.species_common], { compact: true })} ${s.taken_at ? `📅 ${shortDate(s.taken_at)}` : when(s.created_at)}</small></div>
+        <small>${typeChips(types[s.species_common], { compact: true })} <span class="row-date">${shortDate(s.taken_at || s.created_at)}</span></small></div>
         <span class="pts">${s.total}</span>
         <button class="trash" data-delete="${s.id}" aria-label="Delete snap">🗑️</button></li>`).join("")}
     </ol>` : `<div class="card pad center"><p>No snaps yet. Go find a bird! 🐦</p><button class="primary" data-goto="snap">📷 Take a snap</button></div>`;
