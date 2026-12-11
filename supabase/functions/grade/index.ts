@@ -200,7 +200,20 @@ Deno.serve(async (req) => {
       if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(warm);
     }
 
-    return json({ snap: data, species_record: top?.id === data.id });
+    // Reveal info: is this the first snap of the species ever, or the player's first of it, and its Fielddex number
+    let new_species = false, first_for_player = false, dex_no: number | null = null;
+    if (data.species_common) {
+      const [{ count: total }, { count: mine }, { data: dex }] = await Promise.all([
+        supabase.from("snaps").select("id", { count: "exact", head: true }).eq("species_common", data.species_common),
+        supabase.from("snaps").select("id", { count: "exact", head: true }).eq("species_common", data.species_common).eq("user_id", data.user_id),
+        supabase.from("species_summary").select("dex_no").eq("species_common", data.species_common).maybeSingle(),
+      ]);
+      new_species = total === 1;
+      first_for_player = mine === 1;
+      dex_no = dex?.dex_no ?? null;
+    }
+
+    return json({ snap: data, species_record: top?.id === data.id, new_species, first_for_player, dex_no });
   } catch (e) {
     console.error(e);
     return json({ error: e instanceof Error ? e.message : String(e) }, 500);

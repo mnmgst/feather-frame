@@ -113,6 +113,7 @@ async function handleFile(file) {
   $("snapIntro").classList.add("hidden");
   $("result").classList.add("hidden");
   $("grading").classList.remove("hidden");
+  window.ffReveal?.waiting?.($("grading")); // reveal.js: fun stuff during the ~5s wait
   try {
     const { dataUrl, base64 } = await resize(file);
     $("previewImg").src = dataUrl;
@@ -127,8 +128,10 @@ async function handleFile(file) {
     });
     const out = await res.json();
     if (!res.ok) throw new Error(out.error || `HTTP ${res.status}`);
-    showResult(out.snap, out.species_record);
+    window.ffReveal?.stopWaiting?.();
+    showResult(out.snap, out.species_record, out);
   } catch (e) {
+    window.ffReveal?.stopWaiting?.();
     $("grading").classList.add("hidden");
     $("result").innerHTML = `<div class="card err"><h3>Snap failed</h3><p>${esc(e.message)}</p><button id="againBtn" class="primary">Try again</button></div>`;
     $("result").classList.remove("hidden");
@@ -222,7 +225,7 @@ function animateCard(root) {
   requestAnimationFrame(tick);
 }
 
-function showResult(s, record) {
+function showResult(s, record, meta = {}) {
   $("grading").classList.add("hidden");
   $("result").innerHTML = scorecardHTML(s, {
     record,
@@ -230,7 +233,11 @@ function showResult(s, record) {
       ${s.is_bird ? `<button class="ghost" data-species="${esc(s.species_common)}">Species leaderboard →</button>` : ""}`,
   });
   $("result").classList.remove("hidden");
-  animateCard($("result"));
+  // reveal.js takes over the animation if loaded; otherwise the plain animation runs
+  if (window.ffReveal?.play) {
+    fillTypes($("result"));
+    window.ffReveal.play($("result"), s, { record, newSpecies: !!meta.new_species, firstForPlayer: !!meta.first_for_player, dexNo: meta.dex_no ?? null });
+  } else animateCard($("result"));
 }
 
 async function openSnap(id) {
