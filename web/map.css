@@ -17,3 +17,5 @@
 .map-pop em { color: var(--moss); font-style: normal; font-weight: 700; font-size: .8rem; margin-top: 2px; }
 .leaflet-container { font-family: inherit; }
 .map-box .leaflet-tile-pane { filter: saturate(.75) brightness(1.03); }
+/* approximate locations (guessed from the photo): dashed ring, slightly faded */
+.snap-pin.approx span { border-style: dashed !important; opacity: .8; }

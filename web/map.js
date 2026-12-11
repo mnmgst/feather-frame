@@ -43,7 +43,7 @@
       const pos = [s.lat + r * Math.sin(a), s.lng + r * Math.cos(a)];
       const color = (GROUP[groupOf(s)] || GROUP.other)[2];
       const icon = L.divIcon({
-        className: "snap-pin",
+        className: s.location_source === "visual_guess" ? "snap-pin approx" : "snap-pin",
         html: `<span style="--c:${color}"><img src="${imgUrl(s.image_path)}" alt="" loading="lazy" /></span>`,
         iconSize: [40, 40], iconAnchor: [20, 20], popupAnchor: [0, -18],
       });
@@ -53,7 +53,8 @@
           <img src="${imgUrl(s.image_path)}" alt="" />
           <b>${esc(s.species_common || "No bird")}</b>
           <span><b class="pts">${s.total}</b> pts · 🧑‍🌾 ${esc(s.player)}</span>
-          <small>${s.photo_location ? `📍 ${esc(s.photo_location)} · ` : ""}📅 ${t}</small>
+          <small>${s.photo_location ? `📍 ${s.location_source === "visual_guess" ? "≈ " : ""}${esc(s.photo_location)} · ` : ""}📅 ${t}</small>
+          ${s.location_source === "visual_guess" ? `<small class="muted">Approximate: guessed from the photo</small>` : ""}
           <em>View snap →</em>
         </a>`, { minWidth: 160, maxWidth: 200 });
     }
