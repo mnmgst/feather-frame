@@ -21,32 +21,15 @@ function setPlayer(name) {
 setPlayer(null);
 window.ffAuth?.ready.then(({ username }) => setPlayer(username));
 window.ffAuth?.onChange(({ username }) => setPlayer(username || null));
-// tap the name chip twice to log out
-let logoutArmed = false;
-async function login() {
-  const r = await window.ffAuth?.requireLogin?.().catch(() => null);
-  if (r?.username) setPlayer(r.username);
-  return !!r?.username;
-}
-// logged-out visitors can browse; the camera asks them to join first
-document.querySelectorAll(".shutter, .link-btn:has(#fileInput2)").forEach((el) =>
-  el.addEventListener("click", (e) => { if (!player) { e.preventDefault(); login(); } }));
-
 $("playerBtn").addEventListener("click", () => {
   if (!player) { login(); return; }
-  if (!logoutArmed) {
-    logoutArmed = true;
-    $("playerBtn").textContent = "Log out?";
-    setTimeout(() => { logoutArmed = false; setPlayer(player); }, 2500);
-  } else {
-    window.ffAuth.signOut();
-  }
+  navTo("#/settings");
 });
 
 // ---------- tabs ----------
 function go(tab) {
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.id === `tab-${tab}`));
-  const navTab = { species: "dex", detail: null, player: "leaders" }[tab] ?? tab;
+  const navTab = { species: "dex", detail: null, player: "leaders", settings: null }[tab] ?? tab;
   document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("active", b.dataset.goto === navTab));
   if (tab === "dex") loadDex();
   if (tab === "leaders") loadLeaders();
@@ -66,6 +49,12 @@ function route() {
   if (page === "species" && arg) return openSpecies(arg);
   if (page === "snap" && arg) return openSnap(arg);
   if (page === "player" && arg) return openPlayer(arg);
+  if (page === "settings") {
+    go("settings");
+    if (window.ffProfile) window.ffProfile.open($("settingsDetail"));
+    else $("settingsDetail").innerHTML = `<p class="muted">Settings are coming soon.</p>`;
+    return;
+  }
   if (page === "dex" || page === "leaders") return go(page);
   go("snap");
 }
@@ -80,6 +69,7 @@ document.addEventListener("click", (e) => {
   if (pl) { navTo(`#/player/${encodeURIComponent(pl.dataset.player)}`); return; }
   const sn = e.target.closest("[data-snap]");
   if (sn) { navTo(`#/snap/${sn.dataset.snap}`); return; }
+  if (e.target.closest("[data-goto-settings]")) { navTo("#/settings"); return; }
   if (e.target.closest("[data-back]")) {
     // back within the app if we navigated here; otherwise fall back to the Fielddex (e.g. after a refresh or shared link)
     if (navCount > 0) history.back(); else navTo("#/dex");
@@ -372,6 +362,7 @@ async function openPlayer(name) {
         <div class="avatar-lg">🧑‍🌾</div>
         <div><h2>${esc(name)}${name === player ? ` <span class="you">you</span>` : ""}</h2>
         <p class="muted">${rank ? `${["🥇", "🥈", "🥉"][rank - 1] || `#${rank}`} of ${board.length} birders` : "Not ranked yet"}</p></div>
+        ${name === player ? `<button class="ghost small edit-profile" data-goto-settings>✏️ Edit</button>` : ""}
       </div>
       <div class="stats four">
         <div><span>Score</span><b>${score}</b></div>
