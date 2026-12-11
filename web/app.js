@@ -110,7 +110,7 @@ function showResult(s, record) {
     <div class="card scorecard">
       <img class="hero" src="${imgUrl(s.image_path)}" alt="${title}" />
       <div class="pad">
-        <div class="species"><h2>${title}</h2>${s.species_scientific ? `<i>${esc(s.species_scientific)}</i>` : ""}</div>
+        <div class="species"><h2>${title}</h2>${s.species_scientific ? `<i>${esc(s.species_scientific)}</i>` : ""}${s.photo_location ? `<div class="loc">📍 ${esc(s.photo_location)}</div>` : ""}</div>
         <div class="badges">${badges(s, record)}</div>
         ${s.is_bird ? `
         ${row("Framing", s.framing, 25)}

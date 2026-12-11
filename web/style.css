@@ -135,3 +135,4 @@ dialog::backdrop { background: rgba(31,58,46,.6); }
 dialog form { display: grid; gap: 12px; }
 dialog h2 { margin: 0; }
 dialog input { font: inherit; padding: 12px; border-radius: 10px; border: 2px solid #e4ddcd; }
+.species .loc { color: var(--moss); font-size: .9rem; font-weight: 600; margin-top: 4px; }

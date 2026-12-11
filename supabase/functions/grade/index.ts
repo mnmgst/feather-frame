@@ -26,7 +26,7 @@ const SCHEMA = {
   required: [
     "is_bird", "species_common", "species_scientific", "id_confidence", "bird_count",
     "cameo_animals", "cameo_interaction", "framing", "clarity", "behavior", "pose",
-    "golden_hour", "natural_habitat", "rarity", "captive", "screen_photo", "fake", "critique",
+    "golden_hour", "natural_habitat", "photo_location", "rarity", "captive", "screen_photo", "fake", "critique",
   ],
   properties: {
     is_bird: { type: "boolean", description: "A real bird is the main subject" },
@@ -45,7 +45,8 @@ const SCHEMA = {
     pose: { type: "integer", description: "0-25" },
     golden_hour: { type: "boolean" },
     natural_habitat: { type: "boolean", description: "Natural perch/setting, not a feeder, wire, or building" },
-    rarity: { type: "string", enum: ["common", "uncommon", "rare", "vagrant"] },
+    photo_location: { type: "string", description: "Best guess of where the photo was taken, e.g. 'Vancouver, BC' or 'Tower of London'. Empty if there are no clues." },
+    rarity: { type: "string", enum: ["common", "uncommon", "rare", "vagrant"], description: "Rarity at photo_location (or the player's region if unknown) in the current season" },
     captive: { type: "boolean", description: "Zoo, pet, cage, farm or other domestic bird" },
     screen_photo: { type: "boolean", description: "Photo of a screen or printed photo, not a live scene" },
     fake: { type: "boolean", description: "Drawing, toy, AI-generated, or stock image with watermark" },
@@ -61,7 +62,7 @@ Rubric for the subjective scores:
 - clarity (0-20): sharp focus on the eye, good exposure, no unintended blur.
 - pose (0-25): back turned or hidden 0-6; perched with eye visible 7-14; facing the camera with a catchlight 15-18; caught in action (flight, singing, feeding, bathing, nesting, display) 19-25.
 
-Rarity is relative to the player's region and the current season. Common backyard species are "common"; seasonal or habitat-limited species are "uncommon"; species most local birders rarely see are "rare"; out-of-range birds are "vagrant".
+Rarity is relative to where the photo appears to have been taken and the current season. Use landscape, architecture, signage, habitat, and the species itself as clues, and put your best guess in photo_location. If there are no clues, leave photo_location empty and judge rarity for the player's region. Common backyard species are "common"; seasonal or habitat-limited species are "uncommon"; species most local birders rarely see are "rare"; out-of-range birds are "vagrant".
 
 If there is no bird, set is_bird false, scores 0, species empty, and give a playful critique.
 The critique should mention the single biggest thing that would improve the shot. Keep it under 30 words.`;
@@ -120,7 +121,7 @@ Deno.serve(async (req) => {
           role: "user",
           content: [
             { type: "image", source: { type: "base64", media_type, data: image_base64 } },
-            { type: "text", text: `Player region: ${String(region).slice(0, 60)}. Month: ${new Date().toLocaleString("en-US", { month: "long" })}. Grade this snap.` },
+            { type: "text", text: `Player's home region (fallback for rarity): ${String(region).slice(0, 60)}. Month: ${new Date().toLocaleString("en-US", { month: "long" })}. Grade this snap.` },
           ],
         }],
       } as any),
@@ -146,6 +147,7 @@ Deno.serve(async (req) => {
       cameo_animals: g.cameo_animals ?? [],
       cameo_interaction: !!g.cameo_interaction,
       rarity: g.is_bird ? g.rarity : null,
+      photo_location: g.photo_location || null,
       flags: s.flags,
       critique: g.critique,
       framing: s.framing,
