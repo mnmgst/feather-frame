@@ -77,7 +77,7 @@
     requestAnimationFrame(() => state.map.invalidateSize());
     setTimeout(() => state.map.invalidateSize(), 300);
     const [{ data, error }, { data: infos }] = await Promise.all([
-      sb.from("snaps").select("id,lat,lng,species_common,player,total,image_path,is_bird,photo_location,taken_at,created_at")
+      sb.from("snaps").select("id,lat,lng,species_common,player,total,image_path,is_bird,photo_location,location_source,taken_at,created_at")
         .not("lat", "is", null).not("lng", "is", null).order("created_at", { ascending: false }).limit(1000),
       sb.from("species_info").select("species_common,bird_group"),
     ]);
