@@ -24,6 +24,15 @@ window.ffAuth?.onChange(({ username }) => {
   setPlayer(username || null);
   if ($("tab-mine").classList.contains("active")) loadMine();
 });
+async function login() {
+  const r = await window.ffAuth?.requireLogin?.().catch(() => null);
+  if (r?.username) setPlayer(r.username);
+  return !!r?.username;
+}
+// logged-out visitors can browse; the camera asks them to join first
+document.querySelectorAll(".shutter, .link-btn:has(#fileInput2)").forEach((el) =>
+  el.addEventListener("click", (e) => { if (!player) { e.preventDefault(); login(); } }));
+
 $("playerBtn").addEventListener("click", () => {
   if (!player) { login(); return; }
   navTo("#/settings");
