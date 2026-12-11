@@ -99,9 +99,25 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
 
   try {
-    const { player, image_base64, media_type = "image/jpeg", region = "Central Texas" } = await req.json();
-    const name = String(player ?? "").trim().slice(0, 24);
-    if (!name) return json({ error: "player is required" }, 400);
+    // Who is snapping? Verify the player's access token; their profile username is the display name.
+    const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+    if (!token) return json({ error: "Please log in to snap." }, 401);
+    const { data: auth, error: authError } = await supabase.auth.getUser(token);
+    if (authError || !auth?.user) return json({ error: "Please log in to snap." }, 401);
+    const userId = auth.user.id;
+
+    const { data: profile } = await supabase.from("profiles").select("username").eq("id", userId).maybeSingle();
+    const name = String(profile?.username ?? auth.user.user_metadata?.username ?? "").trim().slice(0, 24);
+    if (!name) return json({ error: "Please log in to snap." }, 401);
+
+    // Rate limit before spending on storage or the judge
+    const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    const { count, error: countError } = await supabase.from("snaps")
+      .select("id", { count: "exact", head: true }).eq("user_id", userId).gte("created_at", since);
+    if (countError) throw new Error(`rate check failed: ${countError.message}`);
+    if ((count ?? 0) >= 20) return json({ error: "Professor Wren needs a break. Max 20 snaps per hour." }, 429);
+
+    const { image_base64, media_type = "image/jpeg", region = "Central Texas" } = await req.json();
     if (!image_base64 || typeof image_base64 !== "string") return json({ error: "image_base64 is required" }, 400);
     if (!["image/jpeg", "image/png", "image/webp"].includes(media_type)) return json({ error: "unsupported image type" }, 400);
     if (image_base64.length > 8_000_000) return json({ error: "image too large" }, 413);
@@ -136,6 +152,7 @@ Deno.serve(async (req) => {
 
     const row = {
       player: name,
+      user_id: userId,
       image_path: path,
       region,
       is_bird: !!g.is_bird,
