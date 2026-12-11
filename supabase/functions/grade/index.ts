@@ -30,7 +30,7 @@ const SCHEMA = {
   ],
   properties: {
     is_bird: { type: "boolean", description: "A real bird is the main subject" },
-    species_common: { type: "string", description: "Common name of the main bird species, or empty" },
+    species_common: { type: "string", description: "Standard common species name only (e.g. 'Western Gull'), never age, sex or plumage notes like 'juvenile' or 'female'. Empty if no bird." },
     species_scientific: { type: "string" },
     id_confidence: { type: "string", enum: ["low", "medium", "high"] },
     bird_count: { type: "integer", description: "How many birds of the main species are in frame" },

@@ -213,16 +213,39 @@ async function openSnap(id) {
 // ---------- fielddex ----------
 async function loadDex() {
   $("dexList").innerHTML = `<p class="muted">Loading…</p>`;
-  const { data, error } = await sb.from("species_summary").select("*").order("dex_no", { ascending: true });
+  const [{ data, error }, { data: infos }] = await Promise.all([
+    sb.from("species_summary").select("*").order("dex_no", { ascending: true }),
+    sb.from("species_info").select("species_common,bird_group,habitats"),
+  ]);
+  const types = Object.fromEntries((infos || []).map((i) => [i.species_common, i]));
   if (error) return ($("dexList").innerHTML = `<p class="err">${esc(error.message)}</p>`);
   const mine = player ? new Set(((await sb.from("snaps").select("species_common").eq("player", player).eq("is_bird", true)).data || []).map((r) => r.species_common)) : new Set();
   $("dexList").innerHTML = data.length ? data.map((s) => `
     <button class="dex-card ${mine.has(s.species_common) ? "caught" : ""}" data-species="${esc(s.species_common)}">
       <img src="${imgUrl(s.top_image)}" alt="" loading="lazy" />
-      <div><small class="dexno">${dexNo(s.dex_no)}</small><b>${esc(s.species_common)}</b><small>${RARITY[s.rarity] || ""} · ${s.snap_count} snap${s.snap_count === 1 ? "" : "s"}</small>
+      <div><small class="dexno">${dexNo(s.dex_no)} ${typeChips(types[s.species_common], { compact: true })}</small><b>${esc(s.species_common)}</b><small>${RARITY[s.rarity] || ""} · ${s.snap_count} snap${s.snap_count === 1 ? "" : "s"}</small>
       <small>🏆 ${s.top_score} by ${esc(s.top_player)}</small></div>
       ${mine.has(s.species_common) ? `<span class="tick">✓</span>` : ""}
     </button>`).join("") : `<p class="muted">No birds yet. Be the first!</p>`;
+}
+
+// Bird types: group (one per species) and habitats (1-3)
+const GROUP = {
+  songbird: ["🎶", "Songbird", "#e0a030"], raptor: ["🦅", "Raptor", "#8a4b2a"], owl: ["🦉", "Owl", "#6b5a8e"],
+  waterfowl: ["🦆", "Waterfowl", "#2f7d8a"], wader: ["🦩", "Wader", "#d0607a"], shorebird: ["🐚", "Shorebird", "#c29a5b"],
+  seabird: ["🌊", "Seabird", "#3b6fa8"], woodpecker: ["🪵", "Woodpecker", "#a5452f"], hummingbird: ["🌺", "Hummingbird", "#c2408f"],
+  gamebird: ["🦃", "Gamebird", "#8b6b3a"], dove: ["🕊️", "Dove", "#8e9aa6"], corvid: ["🐦‍⬛", "Corvid", "#2b2d33"],
+  aerialist: ["💨", "Aerialist", "#4aa3c7"], parrot: ["🦜", "Parrot", "#3f9a4a"], other: ["🐦", "Bird", "#6b746e"],
+};
+const HABITAT = {
+  forest: ["🌲", "Forest"], grassland: ["🌾", "Grassland"], wetland: ["💧", "Wetland"], coast: ["🏖️", "Coast"],
+  desert: ["🌵", "Desert"], urban: ["🏙️", "Urban"], mountain: ["⛰️", "Mountain"],
+};
+function typeChips(i, { compact = false } = {}) {
+  if (!i?.bird_group) return "";
+  const [ge, gl, gc] = GROUP[i.bird_group] || GROUP.other;
+  if (compact) return `<span class="type-icons" title="${gl}"><span class="ti" style="--c:${gc}">${ge}</span>${(i.habitats || []).map((h) => `<span class="ti hab" title="${HABITAT[h]?.[1] || h}">${HABITAT[h]?.[0] || ""}</span>`).join("")}</span>`;
+  return `<div class="types"><span class="type" style="--c:${gc}">${ge} ${gl}</span>${(i.habitats || []).map((h) => `<span class="type hab">${HABITAT[h]?.[0] || ""} ${HABITAT[h]?.[1] || esc(h)}</span>`).join("")}</div>`;
 }
 
 const dexNo = (n) => (n ? `#${String(n).padStart(3, "0")}` : "");
@@ -278,6 +301,7 @@ async function openSpecies(name) {
 function infoHTML(i, sum) {
   const facts = (i.fun_facts || []).map((f) => `<li>${esc(f)}</li>`).join("");
   return `
+    ${typeChips(i)}
     <div class="stats">
       ${i.size ? `<div><span>📏 Size</span><b>${esc(i.size)}</b></div>` : ""}
       ${i.diet ? `<div><span>🍽️ Diet</span><b>${esc(i.diet)}</b></div>` : ""}

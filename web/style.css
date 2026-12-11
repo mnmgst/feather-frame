@@ -163,3 +163,11 @@ dialog input { font: inherit; padding: 12px; border-radius: 10px; border: 2px so
 .discovered { color: var(--muted); font-size: .85rem; margin: 14px 0 0; border-top: 1px dashed #e4ddcd; padding-top: 10px; }
 .section-h { color: var(--forest); margin: 20px 0 8px; }
 .dexno { color: var(--moss) !important; font-weight: 800; letter-spacing: .5px; }
+
+/* bird types */
+.types { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.type { --c: var(--moss); background: var(--c); color: #fff; font-weight: 700; font-size: .8rem; padding: 4px 10px; border-radius: 999px; box-shadow: inset 0 -2px 0 rgba(0,0,0,.18); }
+.type.hab { background: #e7efe2; color: var(--forest); box-shadow: none; }
+.type-icons { display: inline-flex; gap: 3px; vertical-align: middle; margin-left: 4px; }
+.ti { --c: var(--moss); display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--c); font-size: .7rem; }
+.ti.hab { background: #e7efe2; }
