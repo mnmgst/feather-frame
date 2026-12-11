@@ -213,29 +213,82 @@ async function openSnap(id) {
 // ---------- fielddex ----------
 async function loadDex() {
   $("dexList").innerHTML = `<p class="muted">Loading…</p>`;
-  const { data, error } = await sb.from("species_summary").select("*").order("top_score", { ascending: false });
+  const { data, error } = await sb.from("species_summary").select("*").order("dex_no", { ascending: true });
   if (error) return ($("dexList").innerHTML = `<p class="err">${esc(error.message)}</p>`);
   const mine = player ? new Set(((await sb.from("snaps").select("species_common").eq("player", player).eq("is_bird", true)).data || []).map((r) => r.species_common)) : new Set();
   $("dexList").innerHTML = data.length ? data.map((s) => `
     <button class="dex-card ${mine.has(s.species_common) ? "caught" : ""}" data-species="${esc(s.species_common)}">
       <img src="${imgUrl(s.top_image)}" alt="" loading="lazy" />
-      <div><b>${esc(s.species_common)}</b><small>${RARITY[s.rarity] || ""} · ${s.snap_count} snap${s.snap_count === 1 ? "" : "s"}</small>
+      <div><small class="dexno">${dexNo(s.dex_no)}</small><b>${esc(s.species_common)}</b><small>${RARITY[s.rarity] || ""} · ${s.snap_count} snap${s.snap_count === 1 ? "" : "s"}</small>
       <small>🏆 ${s.top_score} by ${esc(s.top_player)}</small></div>
       ${mine.has(s.species_common) ? `<span class="tick">✓</span>` : ""}
     </button>`).join("") : `<p class="muted">No birds yet. Be the first!</p>`;
 }
 
+const dexNo = (n) => (n ? `#${String(n).padStart(3, "0")}` : "");
+
 async function openSpecies(name) {
   go("species");
   $("speciesDetail").innerHTML = `<p class="muted">Loading…</p>`;
-  const { data } = await sb.from("snaps").select("*").eq("species_common", name).order("total", { ascending: false }).limit(10);
-  const top = data?.[0];
+  const [{ data: sum }, { data: snaps }, { data: info }] = await Promise.all([
+    sb.from("species_summary").select("*").eq("species_common", name).maybeSingle(),
+    sb.from("snaps").select("*").eq("species_common", name).order("total", { ascending: false }).limit(10),
+    sb.from("species_info").select("*").eq("species_common", name).maybeSingle(),
+  ]);
+  const sci = sum?.species_scientific || snaps?.[0]?.species_scientific;
   $("speciesDetail").innerHTML = `
-    <h2>${esc(name)}</h2>${top?.species_scientific ? `<p class="muted"><i>${esc(top.species_scientific)}</i></p>` : ""}
-    <ol class="board photos">${(data || []).map((s, i) => `
+    <div class="card dex-entry">
+      <div class="dex-hero">
+        ${sum?.top_image ? `<img src="${imgUrl(sum.top_image)}" alt="${esc(name)}" />` : ""}
+        <span class="dex-no">${dexNo(sum?.dex_no)}</span>
+      </div>
+      <div class="pad">
+        <h2>${esc(name)}</h2>
+        <p class="sci">${sci ? `<i>${esc(sci)}</i>` : ""}<span id="dexFamily">${info?.family ? ` · ${esc(info.family)}` : ""}</span></p>
+        <div id="dexInfo">${info ? infoHTML(info, sum) : `<div class="dex-loading"><span class="pulse">📖 Professor Wren is looking this one up…</span></div>`}</div>
+        ${sum ? `<p class="discovered">🔭 Discovered by <b>${esc(sum.first_player)}</b> · ${new Date(sum.first_seen).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })} · ${sum.snap_count} snap${sum.snap_count === 1 ? "" : "s"}</p>` : ""}
+      </div>
+    </div>
+    <h3 class="section-h">🏆 Top snaps</h3>
+    <ol class="board photos">${(snaps || []).map((s, i) => `
       <li class="tappable ${s.player === player ? "me" : ""}" data-snap="${s.id}"><span class="rank">${i + 1}</span><img src="${imgUrl(s.image_path)}" loading="lazy" alt="" />
       <div><b>${esc(s.player)}</b><small>${BEHAVIOR[s.behavior] || ""}${s.golden ? " · ✨" : ""}</small></div><span class="pts">${s.total}</span></li>`).join("")}
     </ol>`;
+
+  if (!info) {
+    // first visit for this species: have Claude write the entry, then cache it
+    try {
+      const res = await fetch(`${SUPABASE_URL}/functions/v1/species-info`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY },
+        body: JSON.stringify({ name }),
+      });
+      const out = await res.json();
+      if (!res.ok) throw new Error(out.error);
+      if ($("dexInfo")) {
+        $("dexInfo").innerHTML = infoHTML(out.info, sum);
+        if (out.info.family) $("dexFamily").textContent = ` · ${out.info.family}`;
+      }
+    } catch (e) {
+      if ($("dexInfo")) $("dexInfo").innerHTML = `<p class="muted">No field guide entry yet.</p>`;
+    }
+  }
+}
+
+function infoHTML(i, sum) {
+  const facts = (i.fun_facts || []).map((f) => `<li>${esc(f)}</li>`).join("");
+  return `
+    <div class="stats">
+      ${i.size ? `<div><span>📏 Size</span><b>${esc(i.size)}</b></div>` : ""}
+      ${i.diet ? `<div><span>🍽️ Diet</span><b>${esc(i.diet)}</b></div>` : ""}
+      ${i.conservation ? `<div><span>🛡️ Status</span><b>${esc(i.conservation)}</b></div>` : ""}
+      ${sum?.rarity ? `<div><span>💎 Rarity here</span><b>${RARITY[sum.rarity] || esc(sum.rarity)}</b></div>` : ""}
+    </div>
+    ${i.habitat ? `<div class="fact-block"><h4>🌿 Commonly found in</h4><p>${esc(i.habitat)}</p></div>` : ""}
+    ${i.range ? `<div class="fact-block"><h4>🗺️ Range</h4><p>${esc(i.range)}</p></div>` : ""}
+    ${i.voice ? `<div class="fact-block"><h4>🎵 Listen for</h4><p>${esc(i.voice)}</p></div>` : ""}
+    ${facts ? `<div class="fact-block"><h4>✨ Fun facts</h4><ul>${facts}</ul></div>` : ""}
+    ${i.photo_tip ? `<div class="wren"><div class="avatar">📸</div><p><b>Professor Wren's tip:</b> ${esc(i.photo_tip)}</p></div>` : ""}`;
 }
 
 // ---------- leaders ----------

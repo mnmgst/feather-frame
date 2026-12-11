@@ -143,3 +143,23 @@ dialog input { font: inherit; padding: 12px; border-radius: 10px; border: 2px so
 .tappable { cursor: pointer; transition: transform .1s; }
 .tappable:active { transform: scale(.98); }
 .board li.tappable::after { content: "›"; color: var(--muted); font-size: 1.4rem; margin-left: 4px; }
+
+/* fielddex entry */
+.dex-entry { margin-top: 4px; }
+.dex-hero { position: relative; background: linear-gradient(160deg, var(--forest), var(--moss)); min-height: 120px; }
+.dex-hero img { width: 100%; display: block; max-height: 42vh; object-fit: cover; }
+.dex-no { position: absolute; top: 12px; left: 12px; background: rgba(31,58,46,.85); color: var(--cream); font-weight: 800; letter-spacing: 1px; padding: 4px 10px; border-radius: 999px; font-variant-numeric: tabular-nums; }
+.dex-entry h2 { margin: 0; font-size: 1.7rem; }
+.dex-entry .sci { margin: 2px 0 12px; color: var(--muted); font-size: .92rem; }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+.stats div { background: #f1ece0; border-radius: 12px; padding: 8px 10px; }
+.stats span { display: block; font-size: .72rem; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .5px; }
+.stats b { font-size: .88rem; }
+.fact-block { margin: 12px 0; }
+.fact-block h4 { margin: 0 0 4px; color: var(--forest); font-size: .95rem; }
+.fact-block p, .fact-block li { margin: 0; line-height: 1.45; font-size: .93rem; }
+.fact-block ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.dex-loading { padding: 18px 0; text-align: center; }
+.discovered { color: var(--muted); font-size: .85rem; margin: 14px 0 0; border-top: 1px dashed #e4ddcd; padding-top: 10px; }
+.section-h { color: var(--forest); margin: 20px 0 8px; }
+.dexno { color: var(--moss) !important; font-weight: 800; letter-spacing: .5px; }
