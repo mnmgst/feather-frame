@@ -20,7 +20,10 @@ function setPlayer(name) {
 }
 setPlayer(null);
 window.ffAuth?.ready.then(({ username }) => setPlayer(username));
-window.ffAuth?.onChange(({ username }) => setPlayer(username || null));
+window.ffAuth?.onChange(({ username }) => {
+  setPlayer(username || null);
+  if ($("tab-mine").classList.contains("active")) loadMine();
+});
 $("playerBtn").addEventListener("click", () => {
   if (!player) { login(); return; }
   navTo("#/settings");
@@ -33,12 +36,13 @@ function go(tab) {
   document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("active", b.dataset.goto === navTab));
   if (tab === "dex") loadDex();
   if (tab === "leaders") loadLeaders();
+  if (tab === "mine") loadMine();
   window.scrollTo(0, 0);
 }
 
 // ---------- routes: every page has a URL, so refresh, back and shared links work ----------
 // #/  #/dex  #/leaders  #/species/<name>  #/snap/<id>  #/player/<name>
-const TAB_ROUTE = { snap: "#/", dex: "#/dex", leaders: "#/leaders" };
+const TAB_ROUTE = { snap: "#/", dex: "#/dex", mine: "#/mine", leaders: "#/leaders" };
 function navTo(hash) {
   if (location.hash === hash || (hash === "#/" && !location.hash)) route();
   else location.hash = hash;
@@ -55,7 +59,7 @@ function route() {
     else $("settingsDetail").innerHTML = `<p class="muted">Settings are coming soon.</p>`;
     return;
   }
-  if (page === "dex" || page === "leaders") return go(page);
+  if (page === "dex" || page === "leaders" || page === "mine") return go(page);
   go("snap");
 }
 window.addEventListener("hashchange", route);
@@ -67,6 +71,8 @@ document.addEventListener("click", (e) => {
   if (sp) { navTo(`#/species/${encodeURIComponent(sp.dataset.species)}`); return; }
   const pl = e.target.closest("[data-player]");
   if (pl) { navTo(`#/player/${encodeURIComponent(pl.dataset.player)}`); return; }
+  const del = e.target.closest("[data-delete]");
+  if (del) { e.stopPropagation(); deleteSnap(del); return; }
   const sn = e.target.closest("[data-snap]");
   if (sn) { navTo(`#/snap/${sn.dataset.snap}`); return; }
   if (e.target.closest("[data-goto-settings]")) { navTo("#/settings"); return; }
@@ -239,7 +245,8 @@ async function openSnap(id) {
   $("snapDetail").innerHTML = scorecardHTML(s, {
     record: count === 0,
     meta: true,
-    actions: s.is_bird ? `<button class="ghost" data-species="${esc(s.species_common)}">#${(count ?? 0) + 1} for ${esc(s.species_common)} · leaderboard →</button>` : "",
+    actions: (s.is_bird ? `<button class="ghost" data-species="${esc(s.species_common)}">#${(count ?? 0) + 1} for ${esc(s.species_common)} · leaderboard →</button>` : "")
+      + (s.user_id && s.user_id === window.ffAuth?.getUser?.()?.id ? `<button class="ghost danger" data-delete="${s.id}">🗑️ Delete this snap</button>` : ""),
   });
   animateCard($("snapDetail"));
 }
@@ -355,6 +362,57 @@ function infoHTML(i, sum) {
     ${i.voice ? `<div class="fact-block"><h4>🎵 Listen for</h4><p>${esc(i.voice)}</p></div>` : ""}
     ${facts ? `<div class="fact-block"><h4>✨ Fun facts</h4><ul>${facts}</ul></div>` : ""}
     ${i.photo_tip ? `<div class="wren"><div class="avatar">📸</div><p><b>Professor Wren's tip:</b> ${esc(i.photo_tip)}</p></div>` : ""}`;
+}
+
+// ---------- my snaps ----------
+async function loadMine() {
+  // the saved session restores asynchronously on page load; give it a moment before showing "Log in"
+  const me = window.ffAuth?.getUser?.() ||
+    (await Promise.race([window.ffAuth?.ready?.then((r) => r?.user), new Promise((r) => setTimeout(() => r(null), 1500))]));
+  if (!me) {
+    $("mineList").innerHTML = `<div class="card pad center"><p>Log in to see and manage your snaps.</p>
+      <button class="primary" id="mineLogin">Log in</button></div>`;
+    $("mineLogin").onclick = () => window.ffAuth.requireLogin("login").then((r) => r && loadMine());
+    return;
+  }
+  $("mineList").innerHTML = `<p class="muted">Loading…</p>`;
+  const [{ data: snaps }, { data: infos }] = await Promise.all([
+    sb.from("snaps").select("*").eq("user_id", me.id).order("created_at", { ascending: false }),
+    sb.from("species_info").select("species_common,bird_group,habitats"),
+  ]);
+  const types = Object.fromEntries((infos || []).map((i) => [i.species_common, i]));
+  // which snaps count toward the score (best per species)
+  const best = {};
+  for (const s of snaps || []) if (s.is_bird && s.species_common && (!best[s.species_common] || s.total > best[s.species_common].total)) best[s.species_common] = s;
+  const counting = new Set(Object.values(best).map((s) => s.id));
+  $("mineList").innerHTML = snaps?.length ? `
+    <p class="muted">${snaps.length} snap${snaps.length === 1 ? "" : "s"} · ⭐ = counts toward your score</p>
+    <ol class="board photos mine">${snaps.map((s) => `
+      <li class="tappable" data-snap="${s.id}" id="mine-${s.id}"><img src="${imgUrl(s.image_path)}" loading="lazy" alt="" />
+        <div><b>${counting.has(s.id) ? "⭐ " : ""}${esc(s.species_common || "No bird")}</b>
+        <small>${typeChips(types[s.species_common], { compact: true })} ${when(s.created_at)}</small></div>
+        <span class="pts">${s.total}</span>
+        <button class="trash" data-delete="${s.id}" aria-label="Delete snap">🗑️</button></li>`).join("")}
+    </ol>` : `<div class="card pad center"><p>No snaps yet. Go find a bird! 🐦</p><button class="primary" data-goto="snap">📷 Take a snap</button></div>`;
+}
+
+async function deleteSnap(btn) {
+  if (!btn.classList.contains("armed")) {
+    btn.classList.add("armed"); btn.textContent = "Delete?";
+    setTimeout(() => { if (btn.isConnected && !btn.classList.contains("busy")) { btn.classList.remove("armed"); btn.textContent = "🗑️"; } }, 3000);
+    return;
+  }
+  btn.classList.add("busy"); btn.textContent = "…";
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/delete-snap`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY, Authorization: `Bearer ${await window.ffAuth.getToken()}` },
+    body: JSON.stringify({ id: btn.dataset.delete }),
+  });
+  if (!res.ok) { btn.classList.remove("busy", "armed"); btn.textContent = "⚠️"; return; }
+  if (location.hash.startsWith("#/snap/")) { navTo("#/mine"); return; }
+  const li = btn.closest("li");
+  li.classList.add("gone");
+  setTimeout(loadMine, 300);
 }
 
 // ---------- birder profile ----------

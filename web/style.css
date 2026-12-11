@@ -191,3 +191,13 @@ dialog input { font: inherit; padding: 12px; border-radius: 10px; border: 2px so
 .types-slot .types { margin: 10px 0 0; }
 .types-slot:empty { display: none; }
 .small-note { font-size: .8rem; display: block; margin-top: 8px; }
+
+/* my snaps */
+.center { text-align: center; }
+.board.mine li { transition: opacity .3s, transform .3s; }
+.board.mine li.gone { opacity: 0; transform: translateX(40px); }
+.trash { background: none; border: 0; font-size: 1.1rem; padding: 6px 8px; border-radius: 10px; min-width: 40px; }
+.trash.armed, .danger.armed { background: var(--rust); color: #fff; font-size: .8rem; font-weight: 700; }
+.ghost.danger { border-color: var(--rust); color: var(--rust); }
+.board.mine li.tappable::after { content: none; }
+.tabs button { padding: 4px 10px; }
