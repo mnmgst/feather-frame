@@ -136,3 +136,10 @@ dialog form { display: grid; gap: 12px; }
 dialog h2 { margin: 0; }
 dialog input { font: inherit; padding: 12px; border-radius: 10px; border: 2px solid #e4ddcd; }
 .species .loc { color: var(--moss); font-size: .9rem; font-weight: 600; margin-top: 4px; }
+
+/* snap detail */
+.meta { display: grid; gap: 4px; margin: 10px 0 4px; padding: 10px 12px; background: #f1ece0; border-radius: 12px; font-size: .92rem; }
+.conf { color: var(--muted); font-size: .8rem; }
+.tappable { cursor: pointer; transition: transform .1s; }
+.tappable:active { transform: scale(.98); }
+.board li.tappable::after { content: "›"; color: var(--muted); font-size: 1.4rem; margin-left: 4px; }
