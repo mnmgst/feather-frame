@@ -1,0 +1,9 @@
+# Always revalidate app code so players never run a stale mix of old JS and new HTML after a deploy
+/*.js
+  Cache-Control: no-cache
+/*.css
+  Cache-Control: no-cache
+/
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
