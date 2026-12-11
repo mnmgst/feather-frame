@@ -169,6 +169,7 @@ function scorecardHTML(s, { record = false, meta = false, actions = "" } = {}) {
           <div>📅 ${when(s.created_at)}</div>
           <div>📍 ${esc(s.photo_location || `${s.region} (assumed)`)}</div>
         </div>` : s.photo_location ? `<div class="loc">📍 ${esc(s.photo_location)}</div>` : ""}
+        ${s.is_bird && s.species_common ? `<div class="types-slot" data-types-for="${esc(s.species_common)}"></div>` : ""}
         <div class="badges">${badges(s, record)}</div>
         ${s.is_bird ? `
         ${row("Framing", s.framing, 25)}
@@ -189,7 +190,25 @@ function scorecardHTML(s, { record = false, meta = false, actions = "" } = {}) {
     </div>`;
 }
 
+// Fill in bird-type chips on a scorecard. Cached entries come straight from the table;
+// a brand-new species gets its entry written by the species-info function (a few seconds).
+async function fillTypes(root) {
+  const slot = root.querySelector("[data-types-for]");
+  if (!slot) return;
+  const name = slot.dataset.typesFor;
+  let { data: info } = await sb.from("species_info").select("species_common,bird_group,habitats").eq("species_common", name).maybeSingle();
+  if (!info?.bird_group) {
+    slot.innerHTML = `<span class="muted small-note">📖 Looking up bird type…</span>`;
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/species-info`, {
+      method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY }, body: JSON.stringify({ name }),
+    }).catch(() => null);
+    info = res?.ok ? (await res.json()).info : null;
+  }
+  if (slot.isConnected) slot.innerHTML = typeChips(info);
+}
+
 function animateCard(root) {
+  fillTypes(root);
   requestAnimationFrame(() => root.querySelectorAll(".bar i").forEach((i) => i.classList.add("go")));
   const el = root.querySelector("[data-count]"); if (!el) return;
   const target = +el.dataset.count, t0 = performance.now();

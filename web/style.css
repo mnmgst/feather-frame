@@ -188,3 +188,6 @@ dialog input { font: inherit; padding: 12px; border-radius: 10px; border: 2px so
 .inline-link { background: none; border: 0; padding: 0; font-weight: 700; color: var(--forest); text-decoration: underline; }
 .ghost.small { padding: 6px 12px; font-size: .85rem; border-radius: 999px; }
 .profile-head .edit-profile { margin-left: auto; }
+.types-slot .types { margin: 10px 0 0; }
+.types-slot:empty { display: none; }
+.small-note { font-size: .8rem; display: block; margin-top: 8px; }
