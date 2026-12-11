@@ -252,31 +252,89 @@ async function openSnap(id) {
 }
 
 // ---------- fielddex ----------
+// Fielddex: load once per visit, then search/filter instantly in the browser
+const dex = { rows: [], types: {}, podium: {}, mine: new Set(), q: "", filter: null, mineOnly: false };
+
 async function loadDex() {
-  $("dexList").innerHTML = `<p class="muted">Loading…</p>`;
-  const [{ data, error }, { data: infos }] = await Promise.all([
+  if (!dex.rows.length) $("dexList").innerHTML = `<p class="muted">Loading…</p>`;
+  const [{ data, error }, { data: infos }, { data: all }] = await Promise.all([
     sb.from("species_summary").select("*").order("dex_no", { ascending: true }),
     sb.from("species_info").select("species_common,bird_group,habitats"),
+    // podium per species: each birder's best snap, top 3 birders
+    sb.from("snaps").select("species_common,player,total").eq("is_bird", true).order("total", { ascending: false }).limit(2000),
   ]);
-  // podium per species: each birder's best snap, top 3 birders
-  const { data: all } = await sb.from("snaps").select("species_common,player,total").eq("is_bird", true).order("total", { ascending: false }).limit(2000);
-  const podium = {};
+  if (error) return ($("dexList").innerHTML = `<p class="err">${esc(error.message)}</p>`);
+  dex.podium = {};
   for (const r of all || []) {
-    const p = (podium[r.species_common] ||= []);
+    const p = (dex.podium[r.species_common] ||= []);
     if (p.length < 3 && !p.some((x) => x.player === r.player)) p.push(r);
   }
-  const types = Object.fromEntries((infos || []).map((i) => [i.species_common, i]));
-  if (error) return ($("dexList").innerHTML = `<p class="err">${esc(error.message)}</p>`);
-  const mine = player ? new Set(((await sb.from("snaps").select("species_common").eq("player", player).eq("is_bird", true)).data || []).map((r) => r.species_common)) : new Set();
-  $("dexList").innerHTML = data.length ? data.map((s) => `
-    <button class="dex-card ${mine.has(s.species_common) ? "caught" : ""}" data-species="${esc(s.species_common)}">
-      <img src="${imgUrl(s.top_image)}" alt="" loading="lazy" />
-      <div><small class="dexno">${dexNo(s.dex_no)} ${typeChips(types[s.species_common], { compact: true })}</small><b>${esc(s.species_common)}</b><small>${RARITY[s.rarity] || ""} · ${s.snap_count} snap${s.snap_count === 1 ? "" : "s"}</small>
-      <span class="podium">${(podium[s.species_common] || [{ player: s.top_player, total: s.top_score }]).map((r, i) =>
-        `<span class="p${i + 1}">${["🥇", "🥈", "🥉"][i]} ${r.total} <em>${esc(r.player)}</em></span>`).join("")}</span></div>
-      ${mine.has(s.species_common) ? `<span class="tick">✓</span>` : ""}
-    </button>`).join("") : `<p class="muted">No birds yet. Be the first!</p>`;
+  dex.types = Object.fromEntries((infos || []).map((i) => [i.species_common, i]));
+  dex.mine = new Set((all || []).filter((r) => r.player === player).map((r) => r.species_common));
+  dex.rows = data || [];
+  renderDexFilters();
+  renderDex();
 }
+
+// what a species can be found by: names, scientific name, type labels, birders on its podium
+function dexHaystack(s) {
+  const t = dex.types[s.species_common];
+  return [
+    s.species_common, s.species_scientific, RARITY[s.rarity], dexNo(s.dex_no),
+    t && GROUP[t.bird_group]?.[1], ...(t?.habitats || []).map((h) => HABITAT[h]?.[1]),
+    ...(dex.podium[s.species_common] || []).map((r) => r.player),
+  ].filter(Boolean).join(" ").toLowerCase();
+}
+
+function dexMatches(s) {
+  const t = dex.types[s.species_common];
+  if (dex.mineOnly && !dex.mine.has(s.species_common)) return false;
+  if (dex.filter) {
+    const [kind, key] = dex.filter.split(":");
+    if (kind === "g" && t?.bird_group !== key) return false;
+    if (kind === "h" && !(t?.habitats || []).includes(key)) return false;
+  }
+  const terms = dex.q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!terms.length) return true;
+  const hay = dexHaystack(s);
+  return terms.every((w) => hay.includes(w));
+}
+
+function renderDexFilters() {
+  const groups = new Set(), habs = new Set();
+  for (const t of Object.values(dex.types)) { if (t.bird_group) groups.add(t.bird_group); (t.habitats || []).forEach((h) => habs.add(h)); }
+  const chip = (key, label, color) =>
+    `<button class="fchip ${dex.filter === key ? "on" : ""}" data-dex-filter="${key}" ${color ? `style="--c:${color}"` : ""}>${label}</button>`;
+  $("dexFilters").innerHTML =
+    (player ? `<button class="fchip mine ${dex.mineOnly ? "on" : ""}" data-dex-mine>✓ Caught by me</button>` : "") +
+    [...groups].map((g) => chip(`g:${g}`, `${GROUP[g][0]} ${GROUP[g][1]}`, GROUP[g][2])).join("") +
+    [...habs].map((h) => chip(`h:${h}`, `${HABITAT[h][0]} ${HABITAT[h][1]}`)).join("");
+}
+
+function renderDex() {
+  const rows = dex.rows.filter(dexMatches);
+  const filtered = dex.q || dex.filter || dex.mineOnly;
+  $("dexCount").textContent = filtered ? `${rows.length} of ${dex.rows.length} species` : `${dex.rows.length} species discovered`;
+  $("dexList").innerHTML = rows.length ? rows.map((s) => `
+    <button class="dex-card ${dex.mine.has(s.species_common) ? "caught" : ""}" data-species="${esc(s.species_common)}">
+      <img src="${imgUrl(s.top_image)}" alt="" loading="lazy" />
+      <div><small class="dexno">${dexNo(s.dex_no)} ${typeChips(dex.types[s.species_common], { compact: true })}</small><b>${esc(s.species_common)}</b><small>${RARITY[s.rarity] || ""} · ${s.snap_count} snap${s.snap_count === 1 ? "" : "s"}</small>
+      <span class="podium">${(dex.podium[s.species_common] || [{ player: s.top_player, total: s.top_score }]).map((r, i) =>
+        `<span class="p${i + 1}">${["🥇", "🥈", "🥉"][i]} ${r.total} <em>${esc(r.player)}</em></span>`).join("")}</span></div>
+      ${dex.mine.has(s.species_common) ? `<span class="tick">✓</span>` : ""}
+    </button>`).join("")
+    : dex.rows.length ? `<div class="card pad center"><p>No birds match${dex.q ? ` "<b>${esc(dex.q)}</b>"` : ""}. 🔭</p>
+        <p class="muted">Nobody has caught it yet. Go be the first!</p><button class="ghost small" data-dex-clear>Clear search</button></div>`
+    : `<p class="muted">No birds yet. Be the first!</p>`;
+}
+
+$("dexSearch").addEventListener("input", (e) => { dex.q = e.target.value.trim(); renderDex(); });
+document.addEventListener("click", (e) => {
+  const f = e.target.closest("[data-dex-filter]");
+  if (f) { dex.filter = dex.filter === f.dataset.dexFilter ? null : f.dataset.dexFilter; renderDexFilters(); renderDex(); }
+  if (e.target.closest("[data-dex-mine]")) { dex.mineOnly = !dex.mineOnly; renderDexFilters(); renderDex(); }
+  if (e.target.closest("[data-dex-clear]")) { dex.q = ""; dex.filter = null; dex.mineOnly = false; $("dexSearch").value = ""; renderDexFilters(); renderDex(); }
+});
 
 // Bird types: group (one per species) and habitats (1-3)
 const GROUP = {
