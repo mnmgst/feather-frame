@@ -1,6 +1,7 @@
 const SUPABASE_URL = "https://hyffhlusnbagcyhsvlpp.supabase.co";
 const SUPABASE_KEY = "sb_publishable_XmPPsBMA8NhdKZXUsRCtyA_QQbybDSy"; // publishable: safe in the browser
-const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+// auth.js (window.ffAuth) owns the client and the login dialog
+const sb = window.ffAuth?.sb || supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const imgUrl = (path) => `${SUPABASE_URL}/storage/v1/object/public/snaps/${path}`;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -11,16 +12,27 @@ const BEHAVIOR = {
   singing: "Singing", feeding: "Feeding", bathing: "Bathing", nesting: "Nesting", display: "Display", other_action: "In action",
 };
 
-// ---------- player ----------
-let player = localStorage.getItem("ff_player");
+// ---------- player (from auth) ----------
+let player = null;
 function setPlayer(name) {
   player = name;
-  localStorage.setItem("ff_player", name);
-  $("playerBtn").textContent = `🧑‍🌾 ${name}`;
+  $("playerBtn").textContent = name ? `🧑‍🌾 ${name}` : "Log in";
 }
-$("nameForm").addEventListener("submit", () => setPlayer($("nameInput").value.trim() || "Anonymous Birder"));
-$("playerBtn").addEventListener("click", () => { $("nameInput").value = player || ""; $("nameDialog").showModal(); });
-if (player) setPlayer(player); else $("nameDialog").showModal();
+setPlayer(null);
+window.ffAuth?.ready.then(({ username }) => setPlayer(username));
+window.ffAuth?.onChange(({ username }) => setPlayer(username || null));
+// tap the name chip twice to log out
+let logoutArmed = false;
+$("playerBtn").addEventListener("click", () => {
+  if (!player) return;
+  if (!logoutArmed) {
+    logoutArmed = true;
+    $("playerBtn").textContent = "Log out?";
+    setTimeout(() => { logoutArmed = false; setPlayer(player); }, 2500);
+  } else {
+    window.ffAuth.signOut();
+  }
+});
 
 // ---------- tabs ----------
 function go(tab) {
@@ -61,7 +73,7 @@ function resetSnap() {
 
 async function handleFile(file) {
   if (!file) return;
-  if (!player) { $("nameDialog").showModal(); return; }
+  if (!player) await window.ffAuth?.ready;
   $("snapIntro").classList.add("hidden");
   $("result").classList.add("hidden");
   $("grading").classList.remove("hidden");
@@ -70,8 +82,12 @@ async function handleFile(file) {
     $("previewImg").src = dataUrl;
     const res = await fetch(`${SUPABASE_URL}/functions/v1/grade`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY },
-      body: JSON.stringify({ player, image_base64: base64, media_type: "image/jpeg" }),
+      headers: {
+        "Content-Type": "application/json",
+        apikey: SUPABASE_KEY,
+        Authorization: `Bearer ${await window.ffAuth.getToken()}`,
+      },
+      body: JSON.stringify({ image_base64: base64, media_type: "image/jpeg" }),
     });
     const out = await res.json();
     if (!res.ok) throw new Error(out.error || `HTTP ${res.status}`);
