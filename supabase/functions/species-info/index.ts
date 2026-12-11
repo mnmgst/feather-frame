@@ -14,12 +14,19 @@ const json = (body: unknown, status = 200) =>
 const anthropic = new Anthropic();
 const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
-const FIELDS = ["family", "size", "habitat", "range", "diet", "voice", "conservation", "fun_facts", "photo_tip"];
+const GROUPS = ["songbird", "raptor", "owl", "waterfowl", "wader", "shorebird", "seabird", "woodpecker", "hummingbird", "gamebird", "dove", "corvid", "aerialist", "parrot", "other"];
+const HABITATS = ["forest", "grassland", "wetland", "coast", "desert", "urban", "mountain"];
+const FIELDS = ["bird_group", "habitats", "family", "size", "habitat", "range", "diet", "voice", "conservation", "fun_facts", "photo_tip"];
 const SCHEMA = {
   type: "object",
   additionalProperties: false,
   required: FIELDS,
   properties: {
+    bird_group: {
+      type: "string", enum: GROUPS,
+      description: "songbird=perching birds that sing; raptor=hawks, eagles, falcons, vultures; wader=herons, egrets, cranes, ibises, flamingos; shorebird=sandpipers, plovers; seabird=gulls, terns, pelicans, cormorants; corvid=crows, ravens, jays, magpies; aerialist=swifts, swallows, nightjars; dove=pigeons and doves; gamebird=turkeys, quail, grouse, chickens",
+    },
+    habitats: { type: "array", items: { type: "string", enum: HABITATS }, description: "1-3 habitats where it is most often seen, most typical first" },
     family: { type: "string", description: "Common family name, e.g. 'Cardinals and allies (Cardinalidae)'" },
     size: { type: "string", description: "Length and weight in imperial with metric, e.g. '8.5 in (22 cm) · 1.5 oz (42 g)'" },
     habitat: { type: "string", description: "Where it's commonly found, one sentence" },
@@ -41,7 +48,7 @@ Deno.serve(async (req) => {
     if (!species) return json({ error: "name is required" }, 400);
 
     const { data: cached } = await supabase.from("species_info").select("*").eq("species_common", species).maybeSingle();
-    if (cached) return json({ info: cached });
+    if (cached?.bird_group) return json({ info: cached });
 
     const { data: seen } = await supabase.from("snaps").select("species_scientific")
       .eq("species_common", species).eq("is_bird", true).limit(1).maybeSingle();
@@ -63,8 +70,9 @@ Deno.serve(async (req) => {
       species_scientific: seen.species_scientific,
       ...Object.fromEntries(FIELDS.map((f) => [f, g[f]])),
       fun_facts: (g.fun_facts ?? []).slice(0, 3),
+      habitats: (g.habitats ?? []).slice(0, 3),
     };
-    await supabase.from("species_info").upsert(row, { onConflict: "species_common", ignoreDuplicates: true });
+    await supabase.from("species_info").upsert(row, { onConflict: "species_common" });
     const { data: saved } = await supabase.from("species_info").select("*").eq("species_common", species).single();
     return json({ info: saved ?? row });
   } catch (e) {

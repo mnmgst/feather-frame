@@ -189,6 +189,17 @@ Deno.serve(async (req) => {
       ? await supabase.from("snaps").select("id").eq("species_common", data.species_common).order("total", { ascending: false }).limit(1).single()
       : { data: null };
 
+    // Pre-write the Fielddex entry for new species so the grid shows its type icons right away
+    if (data.species_common) {
+      const warm = fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/species-info`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: data.species_common }),
+      }).catch(() => {});
+      // @ts-ignore EdgeRuntime is provided by the Supabase runtime
+      if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(warm);
+    }
+
     return json({ snap: data, species_record: top?.id === data.id });
   } catch (e) {
     console.error(e);
