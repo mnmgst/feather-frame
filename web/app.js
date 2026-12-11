@@ -23,8 +23,17 @@ window.ffAuth?.ready.then(({ username }) => setPlayer(username));
 window.ffAuth?.onChange(({ username }) => setPlayer(username || null));
 // tap the name chip twice to log out
 let logoutArmed = false;
+async function login() {
+  const r = await window.ffAuth?.requireLogin?.().catch(() => null);
+  if (r?.username) setPlayer(r.username);
+  return !!r?.username;
+}
+// logged-out visitors can browse; the camera asks them to join first
+document.querySelectorAll(".shutter, .link-btn:has(#fileInput2)").forEach((el) =>
+  el.addEventListener("click", (e) => { if (!player) { e.preventDefault(); login(); } }));
+
 $("playerBtn").addEventListener("click", () => {
-  if (!player) return;
+  if (!player) { login(); return; }
   if (!logoutArmed) {
     logoutArmed = true;
     $("playerBtn").textContent = "Log out?";
@@ -79,7 +88,7 @@ function resetSnap() {
 
 async function handleFile(file) {
   if (!file) return;
-  if (!player) await window.ffAuth?.ready;
+  if (!player && !(await login())) return resetSnap();
   $("snapIntro").classList.add("hidden");
   $("result").classList.add("hidden");
   $("grading").classList.remove("hidden");
