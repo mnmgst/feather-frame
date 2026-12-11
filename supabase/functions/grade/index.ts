@@ -1,0 +1,176 @@
+// Feather Frame grader: stores the photo, asks Claude to judge it against the rubric,
+// computes the score deterministically, and saves the snap.
+import Anthropic from "npm:@anthropic-ai/sdk";
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+
+const anthropic = new Anthropic(); // reads ANTHROPIC_API_KEY
+const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+
+const BEHAVIORS = [
+  "back_turned", "perched", "facing_camera",
+  "flight", "singing", "feeding", "bathing", "nesting", "display", "other_action",
+];
+
+const SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: [
+    "is_bird", "species_common", "species_scientific", "id_confidence", "bird_count",
+    "cameo_animals", "cameo_interaction", "framing", "clarity", "behavior", "pose",
+    "golden_hour", "natural_habitat", "rarity", "captive", "screen_photo", "fake", "critique",
+  ],
+  properties: {
+    is_bird: { type: "boolean", description: "A real bird is the main subject" },
+    species_common: { type: "string", description: "Common name of the main bird species, or empty" },
+    species_scientific: { type: "string" },
+    id_confidence: { type: "string", enum: ["low", "medium", "high"] },
+    bird_count: { type: "integer", description: "How many birds of the main species are in frame" },
+    cameo_animals: {
+      type: "array", items: { type: "string" },
+      description: "Other animals in frame (other bird species, mammals, reptiles, insects if prominent). Distinct kinds only.",
+    },
+    cameo_interaction: { type: "boolean", description: "Main bird is clearly interacting with a cameo animal" },
+    framing: { type: "integer", description: "0-25" },
+    clarity: { type: "integer", description: "0-20" },
+    behavior: { type: "string", enum: BEHAVIORS },
+    pose: { type: "integer", description: "0-25" },
+    golden_hour: { type: "boolean" },
+    natural_habitat: { type: "boolean", description: "Natural perch/setting, not a feeder, wire, or building" },
+    rarity: { type: "string", enum: ["common", "uncommon", "rare", "vagrant"] },
+    captive: { type: "boolean", description: "Zoo, pet, cage, farm or other domestic bird" },
+    screen_photo: { type: "boolean", description: "Photo of a screen or printed photo, not a live scene" },
+    fake: { type: "boolean", description: "Drawing, toy, AI-generated, or stock image with watermark" },
+    critique: { type: "string", description: "One or two sentences in Professor Wren's voice" },
+  },
+};
+
+const SYSTEM = `You are Professor Wren, the eccentric, warm, slightly theatrical judge of Feather Frame, a bird photography game.
+Look at the photo and fill in every field honestly. Be a fair but demanding judge: most casual phone photos should land in the middle of each range.
+
+Rubric for the subjective scores:
+- framing (0-25): bird fills a good share of the frame (not a speck, not cropped), head and eye fully in frame, pleasing placement (centered or rule of thirds). A tiny distant bird scores under 8.
+- clarity (0-20): sharp focus on the eye, good exposure, no unintended blur.
+- pose (0-25): back turned or hidden 0-6; perched with eye visible 7-14; facing the camera with a catchlight 15-18; caught in action (flight, singing, feeding, bathing, nesting, display) 19-25.
+
+Rarity is relative to the player's region and the current season. Common backyard species are "common"; seasonal or habitat-limited species are "uncommon"; species most local birders rarely see are "rare"; out-of-range birds are "vagrant".
+
+If there is no bird, set is_bird false, scores 0, species empty, and give a playful critique.
+The critique should mention the single biggest thing that would improve the shot. Keep it under 30 words.`;
+
+const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(n || 0)));
+
+function score(g: any) {
+  if (!g.is_bird) {
+    return { framing: 0, clarity: 0, pose: 0, flock: 0, cameo: 0, style: 0, base: 0, rarityMult: 1, penaltyMult: 0, total: 0, flags: ["no_bird"] };
+  }
+  const framing = clamp(g.framing, 0, 25);
+  const clarity = clamp(g.clarity, 0, 20);
+  const pose = clamp(g.pose, 0, 25);
+  const n = g.bird_count || 1;
+  const flock = n >= 5 ? 15 : n >= 3 ? 10 : n === 2 ? 5 : 0;
+  const cameoCount = Array.isArray(g.cameo_animals) ? g.cameo_animals.length : 0;
+  const cameo = Math.min(15, cameoCount * 5 + (g.cameo_interaction && cameoCount ? 5 : 0));
+  const style = (g.golden_hour ? 5 : 0) + (g.natural_habitat ? 5 : 0);
+  const base = framing + clarity + pose + flock + cameo + style;
+  const rarityMult = ({ common: 1, uncommon: 1.25, rare: 1.5, vagrant: 2 } as Record<string, number>)[g.rarity] ?? 1;
+  const flags: string[] = [];
+  let penaltyMult = 1;
+  if (g.fake) { penaltyMult *= 0.1; flags.push("fake"); }
+  if (g.screen_photo) { penaltyMult *= 0.5; flags.push("screen"); }
+  if (g.captive) { penaltyMult *= 0.5; flags.push("captive"); }
+  if (g.golden_hour) flags.push("golden_hour");
+  if (g.natural_habitat) flags.push("natural_habitat");
+  const total = Math.round(base * rarityMult * penaltyMult);
+  return { framing, clarity, pose, flock, cameo, style, base, rarityMult, penaltyMult, total, flags };
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ error: "POST only" }, 405);
+
+  try {
+    const { player, image_base64, media_type = "image/jpeg", region = "Central Texas" } = await req.json();
+    const name = String(player ?? "").trim().slice(0, 24);
+    if (!name) return json({ error: "player is required" }, 400);
+    if (!image_base64 || typeof image_base64 !== "string") return json({ error: "image_base64 is required" }, 400);
+    if (!["image/jpeg", "image/png", "image/webp"].includes(media_type)) return json({ error: "unsupported image type" }, 400);
+    if (image_base64.length > 8_000_000) return json({ error: "image too large" }, 413);
+
+    const bytes = Uint8Array.from(atob(image_base64), (c) => c.charCodeAt(0));
+    const ext = media_type.split("/")[1];
+    const path = `${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}.${ext}`;
+
+    const [upload, msg] = await Promise.all([
+      supabase.storage.from("snaps").upload(path, bytes, { contentType: media_type }),
+      anthropic.messages.create({
+        model: "claude-opus-5-5",
+        max_tokens: 4000,
+        system: SYSTEM,
+        output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA } },
+        messages: [{
+          role: "user",
+          content: [
+            { type: "image", source: { type: "base64", media_type, data: image_base64 } },
+            { type: "text", text: `Player region: ${String(region).slice(0, 60)}. Month: ${new Date().toLocaleString("en-US", { month: "long" })}. Grade this snap.` },
+          ],
+        }],
+      } as any),
+    ]);
+
+    if (upload.error) throw new Error(`upload failed: ${upload.error.message}`);
+    if (msg.stop_reason === "refusal") return json({ error: "The judge declined to grade this photo." }, 422);
+    const text = msg.content.find((b: any) => b.type === "text") as any;
+    if (!text) throw new Error("grader returned no result");
+    const g = JSON.parse(text.text);
+    const s = score(g);
+
+    const row = {
+      player: name,
+      image_path: path,
+      region,
+      is_bird: !!g.is_bird,
+      species_common: g.is_bird ? g.species_common || null : null,
+      species_scientific: g.is_bird ? g.species_scientific || null : null,
+      id_confidence: g.id_confidence,
+      bird_count: g.is_bird ? Math.max(1, g.bird_count || 1) : 0,
+      behavior: g.behavior,
+      cameo_animals: g.cameo_animals ?? [],
+      cameo_interaction: !!g.cameo_interaction,
+      rarity: g.is_bird ? g.rarity : null,
+      flags: s.flags,
+      critique: g.critique,
+      framing: s.framing,
+      clarity: s.clarity,
+      pose: s.pose,
+      flock: s.flock,
+      cameo: s.cameo,
+      style: s.style,
+      base_score: s.base,
+      rarity_multiplier: s.rarityMult,
+      penalty_multiplier: s.penaltyMult,
+      total: s.total,
+    };
+
+    const { data, error } = await supabase.from("snaps").insert(row).select().single();
+    if (error) throw new Error(`save failed: ${error.message}`);
+
+    // Is this a new species record?
+    const { data: top } = data.species_common
+      ? await supabase.from("snaps").select("id").eq("species_common", data.species_common).order("total", { ascending: false }).limit(1).single()
+      : { data: null };
+
+    return json({ snap: data, species_record: top?.id === data.id });
+  } catch (e) {
+    console.error(e);
+    return json({ error: e instanceof Error ? e.message : String(e) }, 500);
+  }
+});

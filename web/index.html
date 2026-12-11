@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#1f3a2e" />
+<title>Feather Frame</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪶</text></svg>" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<header class="top">
+  <div class="brand">🪶 Feather Frame</div>
+  <button id="playerBtn" class="chip"></button>
+</header>
+
+<main>
+  <!-- SNAP -->
+  <section id="tab-snap" class="tab active">
+    <div id="snapIntro" class="intro">
+      <h1>Go find a bird.</h1>
+      <p>Snap it. Professor Wren will judge your framing, focus, pose, flock, cameos, and style. Rare birds score big.</p>
+      <label class="shutter">
+        <input id="fileInput" type="file" accept="image/*" capture="environment" hidden />
+        <span class="lens"></span>
+        <span>Take a snap</span>
+      </label>
+      <label class="link-btn">
+        <input id="fileInput2" type="file" accept="image/*" hidden />
+        or upload from your camera roll
+      </label>
+      <details class="rubric">
+        <summary>How scoring works</summary>
+        <table>
+          <tr><td>Framing</td><td>0–25</td></tr>
+          <tr><td>Clarity</td><td>0–20</td></tr>
+          <tr><td>Pose &amp; behavior</td><td>0–25</td></tr>
+          <tr><td>Flock bonus (same species)</td><td>0–15</td></tr>
+          <tr><td>Cameo animals</td><td>0–15</td></tr>
+          <tr><td>Style (golden hour, natural habitat)</td><td>0–10</td></tr>
+          <tr><td>Rarity multiplier</td><td>×1 – ×2</td></tr>
+          <tr><td>Screen / captive photo</td><td>×0.5</td></tr>
+        </table>
+        <p class="muted">Your player score is the sum of your best snap of each species. Collect them all.</p>
+      </details>
+    </div>
+
+    <div id="grading" class="grading hidden">
+      <img id="previewImg" alt="" />
+      <div class="scan"></div>
+      <p class="pulse">Professor Wren is squinting at your photo…</p>
+    </div>
+
+    <div id="result" class="result hidden"></div>
+  </section>
+
+  <!-- FIELDDEX -->
+  <section id="tab-dex" class="tab">
+    <h2>Fielddex</h2>
+    <p class="muted">Every species spotted by anyone. Tap for its leaderboard.</p>
+    <div id="dexList" class="dex-grid"></div>
+  </section>
+
+  <!-- SPECIES DETAIL -->
+  <section id="tab-species" class="tab">
+    <button class="link-btn back" data-goto="dex">← Fielddex</button>
+    <div id="speciesDetail"></div>
+  </section>
+
+  <!-- LEADERS -->
+  <section id="tab-leaders" class="tab">
+    <h2>Top birders</h2>
+    <ol id="playerList" class="board"></ol>
+    <h2>Latest snaps</h2>
+    <div id="feed" class="feed"></div>
+  </section>
+</main>
+
+<nav class="tabs">
+  <button data-goto="snap" class="active">📷<span>Snap</span></button>
+  <button data-goto="dex">📖<span>Fielddex</span></button>
+  <button data-goto="leaders">🏆<span>Leaders</span></button>
+</nav>
+
+<dialog id="nameDialog">
+  <form method="dialog" id="nameForm">
+    <h2>What's your birder name?</h2>
+    <input id="nameInput" maxlength="24" placeholder="e.g. KestrelKate" required autocomplete="off" />
+    <button class="primary" type="submit">Let's go birding</button>
+  </form>
+</dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="app.js"></script>
+</body>
+</html>

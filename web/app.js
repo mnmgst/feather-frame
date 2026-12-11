@@ -1,0 +1,189 @@
+const SUPABASE_URL = "https://hyffhlusnbagcyhsvlpp.supabase.co";
+const SUPABASE_KEY = "sb_publishable_XmPPsBMA8NhdKZXUsRCtyA_QQbybDSy"; // publishable: safe in the browser
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const imgUrl = (path) => `${SUPABASE_URL}/storage/v1/object/public/snaps/${path}`;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+const RARITY = { common: "Common", uncommon: "Uncommon", rare: "Rare", vagrant: "Vagrant" };
+const BEHAVIOR = {
+  back_turned: "Back turned", perched: "Perched", facing_camera: "Facing camera", flight: "In flight",
+  singing: "Singing", feeding: "Feeding", bathing: "Bathing", nesting: "Nesting", display: "Display", other_action: "In action",
+};
+
+// ---------- player ----------
+let player = localStorage.getItem("ff_player");
+function setPlayer(name) {
+  player = name;
+  localStorage.setItem("ff_player", name);
+  $("playerBtn").textContent = `🧑‍🌾 ${name}`;
+}
+$("nameForm").addEventListener("submit", () => setPlayer($("nameInput").value.trim() || "Anonymous Birder"));
+$("playerBtn").addEventListener("click", () => { $("nameInput").value = player || ""; $("nameDialog").showModal(); });
+if (player) setPlayer(player); else $("nameDialog").showModal();
+
+// ---------- tabs ----------
+function go(tab) {
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.id === `tab-${tab}`));
+  document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("active", b.dataset.goto === tab));
+  if (tab === "dex") loadDex();
+  if (tab === "leaders") loadLeaders();
+  window.scrollTo(0, 0);
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-goto]");
+  if (b) go(b.dataset.goto);
+  const sp = e.target.closest("[data-species]");
+  if (sp) openSpecies(sp.dataset.species);
+  if (e.target.closest("#againBtn")) resetSnap();
+});
+
+// ---------- snapping ----------
+async function resize(file, max = 1280) {
+  const bmp = await createImageBitmap(file).catch(() => null);
+  const src = bmp || await new Promise((res, rej) => {
+    const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file);
+  });
+  const w = src.width, h = src.height, s = Math.min(1, max / Math.max(w, h));
+  const c = document.createElement("canvas");
+  c.width = Math.round(w * s); c.height = Math.round(h * s);
+  c.getContext("2d").drawImage(src, 0, 0, c.width, c.height);
+  const dataUrl = c.toDataURL("image/jpeg", 0.85);
+  return { dataUrl, base64: dataUrl.split(",")[1] };
+}
+
+function resetSnap() {
+  $("snapIntro").classList.remove("hidden");
+  $("grading").classList.add("hidden");
+  $("result").classList.add("hidden");
+  $("fileInput").value = ""; $("fileInput2").value = "";
+}
+
+async function handleFile(file) {
+  if (!file) return;
+  if (!player) { $("nameDialog").showModal(); return; }
+  $("snapIntro").classList.add("hidden");
+  $("result").classList.add("hidden");
+  $("grading").classList.remove("hidden");
+  try {
+    const { dataUrl, base64 } = await resize(file);
+    $("previewImg").src = dataUrl;
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/grade`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY },
+      body: JSON.stringify({ player, image_base64: base64, media_type: "image/jpeg" }),
+    });
+    const out = await res.json();
+    if (!res.ok) throw new Error(out.error || `HTTP ${res.status}`);
+    showResult(out.snap, out.species_record);
+  } catch (e) {
+    $("grading").classList.add("hidden");
+    $("result").innerHTML = `<div class="card err"><h3>Snap failed</h3><p>${esc(e.message)}</p><button id="againBtn" class="primary">Try again</button></div>`;
+    $("result").classList.remove("hidden");
+  }
+}
+$("fileInput").addEventListener("change", (e) => handleFile(e.target.files[0]));
+$("fileInput2").addEventListener("change", (e) => handleFile(e.target.files[0]));
+
+function row(label, val, max, note = "") {
+  const pct = max ? Math.round((val / max) * 100) : 0;
+  return `<div class="row"><div class="row-top"><span>${label}${note ? ` <em>${esc(note)}</em>` : ""}</span><b>${val}<small>/${max}</small></b></div>
+    <div class="bar"><i style="--w:${pct}%"></i></div></div>`;
+}
+
+function badges(s, record) {
+  const b = [];
+  if (s.golden) b.push(`<span class="badge gold">✨ Golden Snap</span>`);
+  if (record) b.push(`<span class="badge rec">🏆 Species record!</span>`);
+  if (s.rarity && s.rarity !== "common") b.push(`<span class="badge r-${s.rarity}">${RARITY[s.rarity]}</span>`);
+  if (s.flags?.includes("screen")) b.push(`<span class="badge warn">📺 Screen snap ×0.5</span>`);
+  if (s.flags?.includes("captive")) b.push(`<span class="badge warn">🔒 Captive ×0.5</span>`);
+  if (s.flags?.includes("fake")) b.push(`<span class="badge warn">🎨 Not a real bird ×0.1</span>`);
+  return b.join("");
+}
+
+function showResult(s, record) {
+  $("grading").classList.add("hidden");
+  const title = s.is_bird ? esc(s.species_common) : "No bird found";
+  const cameos = s.cameo_animals?.length ? s.cameo_animals.join(", ") : "";
+  $("result").innerHTML = `
+    <div class="card scorecard">
+      <img class="hero" src="${imgUrl(s.image_path)}" alt="${title}" />
+      <div class="pad">
+        <div class="species"><h2>${title}</h2>${s.species_scientific ? `<i>${esc(s.species_scientific)}</i>` : ""}</div>
+        <div class="badges">${badges(s, record)}</div>
+        ${s.is_bird ? `
+        ${row("Framing", s.framing, 25)}
+        ${row("Clarity", s.clarity, 20)}
+        ${row("Pose", s.pose, 25, BEHAVIOR[s.behavior] || "")}
+        ${row("Flock", s.flock, 15, s.bird_count > 1 ? `${s.bird_count} birds` : "")}
+        ${row("Cameos", s.cameo, 15, cameos)}
+        ${row("Style", s.style, 10, [s.flags?.includes("golden_hour") && "golden hour", s.flags?.includes("natural_habitat") && "natural habitat"].filter(Boolean).join(", "))}
+        <div class="math">
+          <span>Base <b>${s.base_score}</b></span>
+          <span>× Rarity <b>${Number(s.rarity_multiplier)}</b></span>
+          ${Number(s.penalty_multiplier) !== 1 ? `<span>× Penalty <b>${Number(s.penalty_multiplier)}</b></span>` : ""}
+        </div>` : ""}
+        <div class="total"><span>Score</span><b data-count="${s.total}">0</b></div>
+        <div class="wren"><div class="avatar">🐦</div><p><b>Professor Wren:</b> ${esc(s.critique)}</p></div>
+        <div class="actions">
+          <button id="againBtn" class="primary">📷 Snap another</button>
+          ${s.is_bird ? `<button class="ghost" data-species="${esc(s.species_common)}">Species leaderboard →</button>` : ""}
+        </div>
+      </div>
+    </div>`;
+  $("result").classList.remove("hidden");
+  requestAnimationFrame(() => document.querySelectorAll(".bar i").forEach((i) => i.classList.add("go")));
+  const el = document.querySelector("[data-count]"); const target = +el.dataset.count; const t0 = performance.now();
+  const tick = (t) => { const p = Math.min(1, (t - t0) / 1200); el.textContent = Math.round(target * (1 - Math.pow(1 - p, 3))); if (p < 1) requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+}
+
+// ---------- fielddex ----------
+async function loadDex() {
+  $("dexList").innerHTML = `<p class="muted">Loading…</p>`;
+  const { data, error } = await sb.from("species_summary").select("*").order("top_score", { ascending: false });
+  if (error) return ($("dexList").innerHTML = `<p class="err">${esc(error.message)}</p>`);
+  const mine = player ? new Set(((await sb.from("snaps").select("species_common").eq("player", player).eq("is_bird", true)).data || []).map((r) => r.species_common)) : new Set();
+  $("dexList").innerHTML = data.length ? data.map((s) => `
+    <button class="dex-card ${mine.has(s.species_common) ? "caught" : ""}" data-species="${esc(s.species_common)}">
+      <img src="${imgUrl(s.top_image)}" alt="" loading="lazy" />
+      <div><b>${esc(s.species_common)}</b><small>${RARITY[s.rarity] || ""} · ${s.snap_count} snap${s.snap_count === 1 ? "" : "s"}</small>
+      <small>🏆 ${s.top_score} by ${esc(s.top_player)}</small></div>
+      ${mine.has(s.species_common) ? `<span class="tick">✓</span>` : ""}
+    </button>`).join("") : `<p class="muted">No birds yet. Be the first!</p>`;
+}
+
+async function openSpecies(name) {
+  go("species");
+  $("speciesDetail").innerHTML = `<p class="muted">Loading…</p>`;
+  const { data } = await sb.from("snaps").select("*").eq("species_common", name).order("total", { ascending: false }).limit(10);
+  const top = data?.[0];
+  $("speciesDetail").innerHTML = `
+    <h2>${esc(name)}</h2>${top?.species_scientific ? `<p class="muted"><i>${esc(top.species_scientific)}</i></p>` : ""}
+    <ol class="board photos">${(data || []).map((s, i) => `
+      <li class="${s.player === player ? "me" : ""}"><span class="rank">${i + 1}</span><img src="${imgUrl(s.image_path)}" loading="lazy" alt="" />
+      <div><b>${esc(s.player)}</b><small>${BEHAVIOR[s.behavior] || ""}${s.golden ? " · ✨" : ""}</small></div><span class="pts">${s.total}</span></li>`).join("")}
+    </ol>`;
+}
+
+// ---------- leaders ----------
+async function loadLeaders() {
+  $("playerList").innerHTML = `<p class="muted">Loading…</p>`;
+  const [{ data: players }, { data: feed }] = await Promise.all([
+    sb.from("player_scores").select("*").order("score", { ascending: false }).limit(25),
+    sb.from("snaps").select("*").eq("is_bird", true).order("created_at", { ascending: false }).limit(12),
+  ]);
+  $("playerList").innerHTML = (players || []).map((p, i) => `
+    <li class="${p.player === player ? "me" : ""}"><span class="rank">${["🥇", "🥈", "🥉"][i] || i + 1}</span>
+    <div><b>${esc(p.player)}</b><small>${p.species_count} species · best snap ${p.top_snap}</small></div><span class="pts">${p.score}</span></li>`).join("") || `<p class="muted">No scores yet.</p>`;
+  $("feed").innerHTML = (feed || []).map((s) => `
+    <button class="feed-item" data-species="${esc(s.species_common)}"><img src="${imgUrl(s.image_path)}" loading="lazy" alt="" />
+    <span><b>${s.total}</b> ${esc(s.species_common)}<small>${esc(s.player)}</small></span></button>`).join("");
+}
+
+// live updates: refresh the leaders tab when anyone snaps
+sb.channel("snaps").on("postgres_changes", { event: "INSERT", schema: "public", table: "snaps" }, () => {
+  if ($("tab-leaders").classList.contains("active")) loadLeaders();
+  if ($("tab-dex").classList.contains("active")) loadDex();
+}).subscribe();
